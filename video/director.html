@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=540, initial-scale=1" />
+<title>Arise demo stage</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #07090d; --ice: #5ce1ff; --ember: #ffb547; --crimson: #ff3d5a; --jade: #3ddc97; --ink: #e8edf5; --dim: #8a94a6;
+    --mood: 92, 225, 255;
+    --ease: cubic-bezier(.22, 1, .36, 1);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 540px; height: 960px; overflow: hidden; background: var(--bg); }
+  body { font-family: 'Inter Tight', system-ui, sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; }
+  #stage { position: relative; width: 540px; height: 960px; overflow: hidden; background: var(--bg); }
+
+  /* ground: two slow lights in the scene's mood colour + grain */
+  .glow { position: absolute; border-radius: 50%; filter: blur(60px); transition: background 1.2s var(--ease), opacity 1.2s; }
+  .g1 { width: 520px; height: 520px; left: -160px; top: -180px; background: rgba(var(--mood), .28); animation: drift1 14s ease-in-out infinite alternate; }
+  .g2 { width: 460px; height: 460px; right: -170px; bottom: -120px; background: rgba(var(--mood), .16); animation: drift2 17s ease-in-out infinite alternate; }
+  @keyframes drift1 { to { transform: translate(90px, 60px); } }
+  @keyframes drift2 { to { transform: translate(-70px, -90px); } }
+  #grain { position: absolute; inset: 0; opacity: .06; pointer-events: none; z-index: 30;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
+  #flash { position: absolute; inset: 0; z-index: 25; pointer-events: none; opacity: 0; background: rgb(var(--mood)); }
+
+  /* caption */
+  #cap { position: absolute; left: 30px; right: 30px; top: 58px; z-index: 20; min-height: 150px; }
+  #cap .k { font: 600 13px 'Chakra Petch'; letter-spacing: .34em; text-transform: uppercase; color: rgb(var(--mood)); height: 18px; transition: color .6s; }
+  #cap .h { margin-top: 10px; font: 700 41px/1.04 'Chakra Petch'; letter-spacing: -.005em; color: #fff; text-wrap: balance; }
+  #cap .h .w { display: inline-block; opacity: 0; transform: translateY(18px); filter: blur(6px); transition: opacity .45s var(--ease), transform .55s var(--ease), filter .45s; }
+  #cap .h .w.on { opacity: 1; transform: none; filter: none; }
+  #cap .h .hl { color: rgb(var(--mood)); }
+  #cap.out { opacity: 0; transform: translateY(-10px); transition: opacity .25s, transform .25s; }
+
+  /* phone */
+  #phone { position: absolute; left: 50%; top: 226px; z-index: 10; width: 404px; height: 858px; padding: 7px; border-radius: 54px;
+    background: linear-gradient(160deg, #1b2230, #0b0e14 40%, #141a24);
+    box-shadow: 0 0 0 1px rgba(255,255,255,.08), 0 40px 90px -20px rgba(0,0,0,.9), 0 0 80px -10px rgba(var(--mood), .35);
+    transform-origin: 50% 0; transform: translateX(-50%) scale(.82); transition: transform 1s var(--ease), opacity .7s var(--ease), box-shadow 1.2s; will-change: transform; }
+  #phone iframe { display: block; width: 390px; height: 844px; border: 0; border-radius: 47px; background: #07090d; }
+  #phone .notch { position: absolute; left: 50%; top: 18px; width: 96px; height: 26px; margin-left: -48px; border-radius: 20px; background: #000; z-index: 2; pointer-events: none; }
+
+  /* tap indicator */
+  .tap { position: absolute; z-index: 40; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; pointer-events: none;
+    background: rgba(255,255,255,.28); box-shadow: 0 0 0 2px rgba(255,255,255,.7), 0 0 24px rgba(255,255,255,.5); animation: tap .7s var(--ease) forwards; }
+  @keyframes tap { 0% { transform: scale(.4); opacity: 0; } 20% { transform: scale(1); opacity: 1; } 100% { transform: scale(1.7); opacity: 0; } }
+  .finger { position: absolute; z-index: 40; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%; pointer-events: none;
+    background: rgba(255,255,255,.3); box-shadow: 0 0 0 2px rgba(255,255,255,.75), 0 0 26px rgba(255,255,255,.5); }
+  .hold-ring { position: absolute; z-index: 41; width: 64px; height: 64px; margin: -32px 0 0 -32px; pointer-events: none; }
+
+  /* cards */
+  .card { position: absolute; inset: 0; z-index: 15; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+    padding: 0 36px; opacity: 0; pointer-events: none; transition: opacity .6s var(--ease); }
+  .card.on { opacity: 1; }
+  .card .in { opacity: 0; transform: translateY(22px); transition: opacity .6s var(--ease), transform .8s var(--ease); }
+  .card.on .in { opacity: 1; transform: none; }
+  .rift { position: absolute; left: 50%; top: 4%; bottom: 8%; width: 70px; margin-left: -35px; pointer-events: none;
+    background: radial-gradient(50% 50% at 50% 50%, rgba(240,252,255,.95) 0 3%, rgba(92,225,255,.55) 12%, rgba(92,225,255,0) 70%);
+    filter: blur(2px); transform: scaleY(.1); opacity: 0; transition: transform 1.4s var(--ease), opacity .6s; }
+  .card.on .rift { transform: scaleY(1); opacity: .9; }
+  .word { font: 700 104px/1 'Chakra Petch'; letter-spacing: .14em; color: #fff; text-shadow: 0 0 50px rgba(92,225,255,.6); position: relative; }
+  .lead { font: 600 25px/1.25 'Inter Tight'; color: #fff; max-width: 430px; position: relative; }
+  .sub { font: 500 19px/1.4 'Inter Tight'; color: var(--dim); max-width: 420px; position: relative; }
+  .chips { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; position: relative; }
+  .chip { font: 600 13px 'Chakra Petch'; letter-spacing: .16em; text-transform: uppercase; padding: 9px 14px; border-radius: 999px;
+    background: rgba(255,255,255,.06); box-shadow: inset 0 0 0 1px rgba(255,255,255,.14); color: var(--ink); }
+  .chip b { color: var(--ice); font-weight: 700; }
+  .shot { width: 440px; border-radius: 20px; box-shadow: 0 30px 70px -20px rgba(0,0,0,.9), 0 0 0 1px rgba(255,255,255,.1); position: relative; }
+  .term { width: 468px; text-align: left; border-radius: 16px; background: #0c1018; box-shadow: inset 0 0 0 1px rgba(255,255,255,.09), 0 30px 70px -20px rgba(0,0,0,.9);
+    padding: 16px 18px 18px; font: 500 15.5px/1.75 'JetBrains Mono'; color: #c9d3e1; position: relative; }
+  .term .bar { display: flex; gap: 6px; margin-bottom: 10px; }
+  .term .bar i { width: 10px; height: 10px; border-radius: 50%; background: #2a3342; }
+  .term .ln { opacity: 0; transform: translateX(-6px); transition: opacity .25s, transform .3s var(--ease); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .term .ln.on { opacity: 1; transform: none; }
+  .term .p { color: var(--ice); }
+  .term .ok { color: var(--jade); }
+  .term .y { color: var(--ember); }
+  .url { font: 700 30px 'JetBrains Mono'; color: #fff; padding: 14px 22px; border-radius: 14px; background: rgba(92,225,255,.1);
+    box-shadow: inset 0 0 0 1px rgba(92,225,255,.45), 0 0 50px -10px rgba(92,225,255,.6); position: relative; }
+  .tag { font: 700 26px 'Chakra Petch'; letter-spacing: .04em; color: var(--ember); position: relative; }
+  .gap8 { height: 8px; } .gap14 { height: 14px; } .gap22 { height: 22px; } .gap34 { height: 34px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="glow g1"></div><div class="glow g2"></div>
+
+  <div id="cap"><div class="k"></div><div class="h"></div></div>
+
+  <div id="phone"><div class="notch"></div><iframe id="app" title="Arise app" src="about:blank"></iframe></div>
+
+  <!-- intro -->
+  <section class="card" id="intro">
+    <div class="rift" style="top:12%;bottom:52%"></div>
+    <div class="in word" style="transition-delay:.1s">ARISE</div>
+    <div class="gap22"></div>
+    <div class="in lead" style="transition-delay:.45s">Hi, I'm <span id="maker">Aarav</span>. I built Arise: an app that turns your real life into an RPG.</div>
+    <div class="gap22"></div>
+    <div class="in chips" style="transition-delay:.8s"><span class="chip">Free <b>demo</b></span><span class="chip">Live on <b>Embarko</b></span></div>
+  </section>
+
+  <!-- embarko -->
+  <section class="card" id="embarko" style="justify-content:flex-start;padding-top:214px">
+    <img class="in shot" id="shot" alt="Embarko challenge page, Deploy it step" style="transition-delay:.15s" />
+    <div class="gap22"></div>
+    <div class="in term" id="term" style="transition-delay:.2s">
+      <div class="bar"><i></i><i></i><i></i></div>
+      <div class="ln"><span class="p">›</span> Put this online with Embarko and give me the link to share.</div>
+      <div class="ln">&nbsp;&nbsp;read embarko.ai/docs/quickstart <span class="ok">ok</span></div>
+      <div class="ln">&nbsp;&nbsp;pack source · <span class="y">no Dockerfile</span></div>
+      <div class="ln">&nbsp;&nbsp;POST ship.embarko.ai/apps</div>
+      <div class="ln">&nbsp;&nbsp;status <span class="y">building…</span></div>
+      <div class="ln">&nbsp;&nbsp;status <span class="ok">live ✓</span></div>
+    </div>
+    <div class="gap22"></div>
+    <div class="url" id="url1" style="opacity:0;transform:translateY(16px) scale(.96);transition:opacity .5s, transform .7s cubic-bezier(.22,1,.36,1)">arise.embarko.app</div>
+  </section>
+
+  <!-- outro -->
+  <section class="card" id="outro">
+    <div class="rift" style="top:10%;bottom:57%"></div>
+    <div class="in word" style="transition-delay:.05s;font-size:92px">ARISE</div>
+    <div class="gap14"></div>
+    <div class="in lead" style="transition-delay:.35s">Level up your real life.</div>
+    <div class="gap34"></div>
+    <div class="in sub" style="transition-delay:.6s">Try the demo, no account needed</div>
+    <div class="gap8"></div>
+    <div class="in url" style="transition-delay:.75s">arise.embarko.app</div>
+    <div class="gap34"></div>
+    <div class="in tag" style="transition-delay:1.05s">#DeployWithEmbarko</div>
+    <div class="gap14"></div>
+    <div class="in chips" style="transition-delay:1.25s"><span class="chip">Hosted on <b>Embarko</b></span></div>
+  </section>
+
+  <div id="flash"></div>
+  <div id="grain"></div>
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const frame = $('#app');
+const W = () => frame.contentWindow;
+const D = () => frame.contentDocument;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const now = () => Date.now() / 1000;
+
+// ---------- sound cues (rendered in the encoder from the app's own synth) ----------
+window.__cues = [];
+const cue = (name) => window.__cues.push({ t: now(), name });
+
+// ---------- trusted input through the recorder (Runtime binding) ----------
+let seq = 0;
+const waiters = {};
+window.__cdpDone = (id) => { waiters[id]?.(); delete waiters[id]; };
+const input = (cmd) => new Promise((res) => { const id = ++seq; waiters[id] = res; window.__cdp(JSON.stringify({ id, ...cmd })); });
+
+// element inside the app → stage coordinates
+function pt(el, fx = 0.5, fy = 0.5) {
+  const r = el.getBoundingClientRect();
+  const fr = frame.getBoundingClientRect();
+  const s = fr.width / 390;
+  return { x: fr.left + (r.left + r.width * fx) * s, y: fr.top + (r.top + r.height * fy) * s, s };
+}
+function ripple(x, y) {
+  const d = document.createElement('div');
+  d.className = 'tap'; d.style.left = x + 'px'; d.style.top = y + 'px';
+  $('#stage').appendChild(d); setTimeout(() => d.remove(), 800);
+}
+async function tap(el, fx, fy) {
+  const p = pt(el, fx, fy);
+  ripple(p.x, p.y);
+  await input({ type: 'click', x: p.x, y: p.y });
+}
+async function drag(el, dxApp, ms = 420) {
+  const p = pt(el, 0.16, 0.5);
+  const f = document.createElement('div');
+  f.className = 'finger'; f.style.left = p.x + 'px'; f.style.top = p.y + 'px';
+  $('#stage').appendChild(f);
+  requestAnimationFrame(() => { f.style.transition = `left ${ms}ms cubic-bezier(.4,0,.2,1), opacity .3s ${ms}ms`; f.style.left = p.x + dxApp * p.s + 'px'; f.style.opacity = '0'; });
+  await input({ type: 'drag', x: p.x, y: p.y, dx: dxApp * p.s, ms });
+  setTimeout(() => f.remove(), 900);
+}
+async function hold(el, ms) {
+  const p = pt(el);
+  const ring = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  ring.setAttribute('viewBox', '0 0 64 64'); ring.setAttribute('class', 'hold-ring');
+  ring.style.left = p.x + 'px'; ring.style.top = p.y + 'px';
+  ring.innerHTML = '<circle cx="32" cy="32" r="22" fill="rgba(255,255,255,.25)" stroke="rgba(255,255,255,.8)" stroke-width="2"/><circle cx="32" cy="32" r="29" fill="none" stroke="#ff3d5a" stroke-width="4" stroke-linecap="round" stroke-dasharray="182.2" stroke-dashoffset="182.2" transform="rotate(-90 32 32)" style="transition: stroke-dashoffset ' + ms + 'ms linear"/>';
+  $('#stage').appendChild(ring);
+  requestAnimationFrame(() => (ring.lastChild.style.strokeDashoffset = '0'));
+  await input({ type: 'hold', x: p.x, y: p.y, ms });
+  ring.remove();
+}
+
+// ---------- look ----------
+const MOODS = { ice: '92, 225, 255', ember: '255, 181, 71', crimson: '255, 61, 90', jade: '61, 220, 151', cobalt: '77, 124, 255' };
+const mood = (m) => document.documentElement.style.setProperty('--mood', MOODS[m]);
+function flash(m, a = 0.35) {
+  const f = $('#flash'); f.style.background = `rgb(${MOODS[m]})`;
+  f.animate([{ opacity: a }, { opacity: 0 }], { duration: 700, easing: 'ease-out' });
+}
+async function caption(kicker, text, instant = false) {
+  const c = $('#cap');
+  if (c.dataset.has && !instant) { c.classList.add('out'); await sleep(230); }
+  c.classList.remove('out');
+  c.querySelector('.k').textContent = kicker || '';
+  const h = c.querySelector('.h');
+  // *word* = highlighted
+  h.innerHTML = text.split(' ').map((w) => {
+    const hl = w.startsWith('*');
+    const clean = w.replace(/\*/g, '');
+    return `<span class="w${hl ? ' hl' : ''}">${clean}</span>`;
+  }).join(' ');
+  c.dataset.has = '1';
+  const ws = [...h.querySelectorAll('.w')];
+  if (instant) ws.forEach((w) => { w.style.transition = 'none'; w.classList.add('on'); });
+  else ws.forEach((w, i) => setTimeout(() => w.classList.add('on'), 40 + i * 55));
+}
+async function clearCaption() { const c = $('#cap'); c.classList.add('out'); delete c.dataset.has; await sleep(250); c.querySelector('.h').innerHTML = ''; c.querySelector('.k').textContent = ''; }
+function phone(t, opacity = 1) { const p = $('#phone'); p.style.transform = `translateX(-50%) ${t}`; p.style.opacity = opacity; }
+const show = (id) => $(id).classList.add('on');
+const hide = (id) => $(id).classList.remove('on');
+
+// ---------- app helpers ----------
+async function waitFor(fn, ms = 8000) {
+  const t = Date.now();
+  while (Date.now() - t < ms) { try { const v = fn(); if (v) return v; } catch {} await sleep(50); }
+  throw new Error('waitFor timed out: ' + fn);
+}
+const byText = (sel, txt) => [...D().querySelectorAll(sel)].find((e) => e.textContent.trim().toLowerCase().includes(txt.toLowerCase()));
+const tabBtn = (name) => byText('nav button', name);
+const dialog = () => D().querySelector('[role=dialog]');
+const A = () => W().__arise;
+async function dismiss() {
+  const d = await waitFor(dialog);
+  await tap(d, 0.5, 0.1);
+  await waitFor(() => !dialog() || dialog() !== d, 3000).catch(() => {});
+}
+
+// ---------- pre-roll (not recorded) ----------
+window.prepare = async () => {
+  await document.fonts.ready;
+  // the recorder makes the soundtrack later; keep the app quiet here
+  localStorage.setItem('arise-muted', '1');
+  localStorage.setItem('arise-music', '0');
+  localStorage.removeItem('arise-save-v1');
+  localStorage.removeItem('arise-guest');
+  frame.src = '/';
+  await new Promise((r) => (frame.onload = r));
+  await waitFor(() => W().__arise && byText('button', 'Try the demo'));
+  A().startDemo();
+  await waitFor(() => D().querySelector('[aria-label="Complete 50 Push-ups"]'));
+  const shot = $('#shot');
+  shot.src = '/video/out/embarko-step2.png?' + Date.now();
+  await new Promise((r) => { shot.onload = r; shot.onerror = () => { shot.remove(); r(); }; });
+  await sleep(1500);
+  mood('crimson');
+  $('#phone').style.transition = 'none';
+  phone('scale(.8)');
+  caption('', 'This app *punishes* me when I skip a day.', true);
+  await sleep(1300);
+  $('#phone').style.transition = '';
+  return 'ready';
+};
+
+// ---------- the film ----------
+window.run = async () => {
+  const t0 = now();
+  window.__cues = [];
+
+  // 1. HOOK: the penalty, straight away
+  A().useGame.setState({ events: [{ kind: 'penalty', missedDays: 1, xpLost: 0, brokenStreak: 6 }] });
+  cue('danger');
+  flash('crimson', 0.4);
+  phone('scale(.86)');
+  await sleep(3700);
+
+  // 2. INTRO
+  cue('system');
+  await clearCaption();
+  phone('scale(.7) translateY(80px)', 0);
+  mood('ice');
+  show('#intro');
+  A().useGame.setState({ events: [] });
+  await sleep(700);
+  A().endDemo(); // back to the landing screen, behind the card
+  await sleep(4600);
+
+  // 3. LANDING
+  hide('#intro');
+  phone('scale(.82)');
+  caption('Day one', 'Every day, the System hands you *quests*.');
+  await sleep(2700);
+  cue('tap');
+  await tap(await waitFor(() => byText('button', 'Try the demo')));
+  await waitFor(() => D().querySelector('[aria-label="Complete 50 Push-ups"]'));
+  await sleep(1100);
+
+  // 4. THE LOOP
+  caption('The loop', 'Clear a real-life quest. Earn *XP.*');
+  await sleep(1300);
+  cue('complete');
+  await tap(D().querySelector('[aria-label="Complete 50 Push-ups"]'));
+  await sleep(1700);
+  caption('The loop', 'Swipe to clear. Watch the XP *fly.*');
+  await sleep(900);
+  const read = D().querySelector('[aria-label="Complete Read 20 Pages"]').parentElement;
+  await drag(read, 230, 380);
+  cue('complete');
+  await waitFor(dialog, 4000);
+  await sleep(250);
+  cue('levelUp');
+  mood('ember');
+  flash('ember', 0.3);
+  caption('Level up', 'Level 9 → *10.* Three new stat points.');
+  await sleep(2700);
+  await dismiss();
+  await waitFor(dialog, 3000);
+  cue('rankUp');
+  mood('jade');
+  flash('jade', 0.4);
+  phone('scale(.88)');
+  caption('Rank up', 'From E-Rank to *D-Rank.*');
+  await sleep(3500);
+  phone('scale(.82)');
+  await dismiss();
+  await sleep(300);
+
+  // 5. STATUS
+  mood('ice');
+  cue('tab');
+  await tap(tabBtn('Status'));
+  caption('Hunter License', 'Your rank, level and streak on one *card.*');
+  await sleep(2600);
+  const main = D().querySelector('main');
+  const radar = D().querySelector('svg[role=img]');
+  main.scrollTo({ top: radar.getBoundingClientRect().top + main.scrollTop - 150, behavior: 'smooth' });
+  await sleep(800);
+  caption('Stats', 'Spend points. Watch your stats *grow.*');
+  await sleep(700);
+  for (const s of ['STR', 'STR', 'INT', 'VIT']) {
+    cue('allocate');
+    await tap(D().querySelector(`[aria-label="Add point to ${s}"]`));
+    await sleep(380);
+  }
+  await sleep(1300);
+
+  // 6. THE THREAT
+  cue('tab');
+  await tap(tabBtn('Quests'));
+  await sleep(600);
+  await caption('The catch', 'Skip a day and you enter the *Penalty Zone.*');
+  mood('crimson');
+  A().sendToPenaltyZone();
+  cue('danger');
+  flash('crimson', 0.25);
+  await sleep(2800);
+  await dismiss();
+  await sleep(400);
+  caption('The catch', 'Your quests stay *sealed* until you pay.');
+  await sleep(2000);
+  const holdBtn = await waitFor(() => byText('button', 'Hold when completed'));
+  caption('The catch', 'Do the penalty. Hold to *confirm.*');
+  await sleep(500);
+  await hold(holdBtn, 1700);
+  await waitFor(dialog, 3000);
+  cue('system');
+  mood('jade');
+  flash('jade', 0.3);
+  caption('Survived', 'Break the seal. Get your day *back.*');
+  await sleep(2600);
+  await dismiss();
+  await sleep(300);
+
+  // 7. GUILD
+  mood('ember');
+  cue('tab');
+  await tap(tabBtn('Guild'));
+  caption('Guilds', 'Race your friends up the *leaderboard.*');
+  await sleep(3400);
+
+  // 8. EMBARKO
+  cue('system');
+  phone('scale(.7) translateY(140px)', 0);
+  mood('ice');
+  caption('How it went live', 'One prompt. Live on *Embarko.*');
+  show('#embarko');
+  await sleep(1500);
+  const lines = [...document.querySelectorAll('#term .ln')];
+  for (let i = 0; i < lines.length; i++) {
+    lines[i].classList.add('on');
+    cue(i === lines.length - 1 ? 'complete' : 'tick');
+    await sleep(i === 4 ? 900 : 480);
+  }
+  await sleep(300);
+  $('#url1').style.opacity = '1';
+  $('#url1').style.transform = 'none';
+  cue('shimmer');
+  flash('ice', 0.25);
+  await sleep(2600);
+
+  // 9. OUTRO
+  await clearCaption();
+  hide('#embarko');
+  await sleep(300);
+  cue('rankUp');
+  show('#outro');
+  await sleep(4200);
+  cue('musicOut');
+  await sleep(2200);
+
+  return { t0, t1: now(), cues: window.__cues };
+};
+</script>
+</body>
+</html>

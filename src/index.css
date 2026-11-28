@@ -1,0 +1,186 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ---------- The Gate: design tokens ---------- */
+:root {
+  color-scheme: dark;
+  -webkit-tap-highlight-color: transparent;
+
+  --bg: #07090d;
+  --panel: #0e131b;
+  --raised: #151c27;
+  --edge: #222c3b;
+  --ink: #e8edf5;
+  --dim: #8a94a6;
+  --ice: #5ce1ff;
+  --ember: #ffb547;
+  --crimson: #ff3d5a;
+  --jade: #3ddc97;
+  --cobalt: #4d7cff;
+
+  --cut: 12px; /* chamfer size on panels */
+  --cut-sm: 7px;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --dock-h: 76px;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  background: var(--bg);
+}
+
+body {
+  margin: 0;
+  color: var(--ink);
+  font-family: 'Inter Tight', system-ui, sans-serif;
+  font-feature-settings: 'ss01', 'cv11';
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+  background:
+    radial-gradient(120% 60% at 50% -20%, rgba(92, 225, 255, 0.09), transparent 60%),
+    radial-gradient(80% 50% at 110% 110%, rgba(255, 181, 71, 0.05), transparent 60%),
+    var(--bg);
+  background-attachment: fixed;
+}
+
+/* film grain, very faint */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.05;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+#root {
+  position: relative;
+  z-index: 1;
+}
+
+/* penalty mode: the whole app turns red */
+html[data-zone='penalty'] body {
+  background:
+    radial-gradient(120% 70% at 50% -10%, rgba(255, 61, 90, 0.22), transparent 60%),
+    radial-gradient(100% 60% at 50% 120%, rgba(255, 61, 90, 0.14), transparent 60%),
+    #0b0608;
+}
+
+input,
+textarea,
+select {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+button {
+  -webkit-touch-callout: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ice);
+  outline-offset: 2px;
+}
+
+.num {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+@layer components {
+  /* Panel: matte card with one chamfered corner */
+  .sys-window {
+    @apply relative bg-panel;
+    clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%);
+    border-radius: 4px;
+    background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.025), transparent 40%);
+    box-shadow: inset 0 0 0 1px var(--edge);
+  }
+  .sys-window.danger {
+    background-color: #1a0b10;
+    box-shadow: inset 0 0 0 1px rgba(255, 61, 90, 0.55), 0 0 40px -10px rgba(255, 61, 90, 0.5);
+  }
+  .sys-window.ember {
+    box-shadow: inset 0 0 0 1px rgba(255, 181, 71, 0.45);
+  }
+  .sys-title {
+    @apply font-display text-[11px] font-semibold uppercase tracking-[0.22em] text-dim;
+  }
+  .glow-text {
+    text-shadow: 0 0 18px rgba(92, 225, 255, 0.35);
+  }
+
+  /* Buttons: one solid, one ghost, one danger. All press. */
+  .btn {
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[4px] bg-raised px-4 py-2.5 font-display text-sm font-semibold uppercase tracking-[0.14em] text-ink transition-[transform,background-color,box-shadow] duration-150 active:scale-[0.97] disabled:opacity-40;
+    box-shadow: inset 0 0 0 1px var(--edge);
+  }
+  .btn:hover:not(:disabled) {
+    box-shadow: inset 0 0 0 1px rgba(92, 225, 255, 0.5);
+  }
+  .btn-solid {
+    @apply btn bg-glow text-void;
+    box-shadow: none;
+  }
+  .btn-solid:hover:not(:disabled) {
+    @apply bg-glow2;
+    box-shadow: 0 8px 24px -8px rgba(92, 225, 255, 0.6);
+  }
+  .chip {
+    @apply rounded-[4px] border px-3 py-2 text-left transition-[transform,background-color,border-color] duration-150 active:scale-[0.98];
+  }
+  .field {
+    @apply min-h-[44px] w-full rounded-[4px] border border-edge bg-void px-3 py-2.5 text-base text-ink outline-none transition-colors placeholder:text-dim/70 focus:border-glow;
+  }
+  .pill {
+    @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-display text-[11px] font-semibold uppercase tracking-wider;
+  }
+}
+
+.safe-top {
+  padding-top: max(env(safe-area-inset-top), 12px);
+}
+.safe-bottom {
+  padding-bottom: max(env(safe-area-inset-bottom), 8px);
+}
+
+/* kept for the popup: a single light sweep */
+@keyframes scan {
+  0% { transform: translateY(-100%); }
+  100% { transform: translateY(100%); }
+}
+.scanline::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(transparent, rgba(168, 238, 255, 0.07), transparent);
+  animation: scan 2.6s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes shimmer {
+  0% { background-position: -150% 0; }
+  100% { background-position: 250% 0; }
+}
+.shimmer {
+  background-image: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, 0.35) 50%, transparent 70%);
+  background-size: 200% 100%;
+  animation: shimmer 3.2s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}

@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Arise demo encoder</title>
+<style>html,body{margin:0;background:#000}canvas{width:540px;height:960px;display:block}</style>
+</head>
+<body>
+<canvas id="c" width="1080" height="1920"></canvas>
+<script type="module">
+// Every sound the app makes goes to `ctx.destination`. Point that at a tap that also feeds the recording.
+const RealAC = window.AudioContext;
+class TapAC extends RealAC {
+  constructor(o) {
+    super(o);
+    const tap = this.createGain();
+    tap.gain.value = 2.4; // the app's sounds are mixed for a phone speaker; lift them for video
+    const comp = this.createDynamicsCompressor();
+    comp.threshold.value = -14;
+    comp.ratio.value = 8;
+    comp.attack.value = 0.003;
+    comp.release.value = 0.2;
+    const stream = this.createMediaStreamDestination();
+    tap.connect(comp);
+    comp.connect(stream);
+    comp.connect(super.destination);
+    this.__tap = tap;
+    this.__stream = stream;
+  }
+  get destination() {
+    return this.__tap ?? super.destination;
+  }
+}
+window.AudioContext = TapAC;
+
+localStorage.setItem('arise-muted', '0');
+localStorage.setItem('arise-music', '1');
+localStorage.setItem('arise-music-vol', '0.75');
+
+const { sfx, audio } = await import('/src/fx.ts');
+const { music } = await import('/src/music.ts');
+
+const SOUND = {
+  danger: () => sfx.danger(),
+  system: () => sfx.system(),
+  tap: () => sfx.tap(),
+  tick: () => sfx.tab(),
+  tab: () => sfx.tab(),
+  complete: () => sfx.complete(),
+  levelUp: () => sfx.levelUp(),
+  rankUp: () => sfx.rankUp(),
+  allocate: () => sfx.allocate(),
+  shimmer: () => sfx.shimmer(),
+  coin: () => sfx.coin(),
+  musicOut: () => music.stop(),
+};
+
+const sleepUntil = (t) => new Promise((r) => {
+  const d = t - performance.now();
+  if (d <= 2) return r();
+  setTimeout(r, d - 1);
+});
+
+window.encode = async ({ frames, cues, duration, name }) => {
+  const cv = document.getElementById('c');
+  const g = cv.getContext('2d');
+  g.fillStyle = '#07090d';
+  g.fillRect(0, 0, cv.width, cv.height);
+
+  const a = audio();
+  await a.resume();
+  const vstream = cv.captureStream(0);
+  const vtrack = vstream.getVideoTracks()[0];
+  const atrack = a.__stream.stream.getAudioTracks()[0];
+  const mixed = new MediaStream([vtrack, atrack]);
+  const mime = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4'].find((m) => MediaRecorder.isTypeSupported(m));
+  const rec = new MediaRecorder(mixed, { mimeType: mime, videoBitsPerSecond: 40_000_000, audioBitsPerSecond: 192_000 });
+  const chunks = [];
+  rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  const stopped = new Promise((r) => (rec.onstop = r));
+
+  // decode ahead
+  const AHEAD = 45;
+  // a frame that fails to load is skipped (the previous one stays on screen)
+  let misses = 0;
+  const load = (f) => fetch(f.u).then((r) => (r.ok ? r.blob() : Promise.reject(r.status))).then((b) => createImageBitmap(b)).catch(() => (misses++, null));
+  const q = frames.map(() => null);
+  for (let i = 0; i < Math.min(AHEAD, frames.length); i++) q[i] = load(frames[i]);
+  await Promise.all(q.slice(0, AHEAD));
+
+  // The H.264 encoder drops frames for its first seconds. Warm it up with a throwaway recording
+  // of the opening frames, so the real recording starts clean.
+  {
+    const warmFrames = (await Promise.all(q.slice(0, AHEAD))).filter(Boolean);
+    const warm = new MediaRecorder(cv.captureStream(30), { mimeType: mime.split(',')[0].replace(',mp4a.40.2', ''), videoBitsPerSecond: 16_000_000 });
+    const warmStopped = new Promise((r) => (warm.onstop = r));
+    warm.ondataavailable = () => {};
+    warm.start(250);
+    for (let i = 0; i < 90; i++) {
+      g.drawImage(warmFrames[i % warmFrames.length], 0, 0, cv.width, cv.height);
+      await new Promise((r) => setTimeout(r, 33));
+    }
+    warm.stop();
+    await warmStopped;
+  }
+
+  // first frame before the recorder starts, so the video never opens black
+  const first = await q[0];
+  if (first) g.drawImage(first, 0, 0, cv.width, cv.height);
+  vtrack.requestFrame();
+
+  rec.start(500);
+  const start = performance.now() + 120;
+
+  // music under everything, sounds on their cues
+  music.unlock();
+  music.start();
+  for (const c of cues) setTimeout(() => SOUND[c.name]?.(), Math.max(0, start + c.t * 1000 - performance.now()));
+
+  let late = 0;
+  for (let i = 0; i < frames.length; i++) {
+    await sleepUntil(start + frames[i].t * 1000);
+    const bmp = await q[i];
+    if (performance.now() - (start + frames[i].t * 1000) > 40) late++;
+    if (bmp) {
+      g.drawImage(bmp, 0, 0, cv.width, cv.height);
+      vtrack.requestFrame();
+      bmp.close();
+    }
+    q[i] = null;
+    if (i + AHEAD < frames.length) q[i + AHEAD] = load(frames[i + AHEAD]);
+  }
+  await sleepUntil(start + duration * 1000 + 400);
+  vtrack.requestFrame();
+  await new Promise((r) => setTimeout(r, 300));
+  rec.stop();
+  await stopped;
+
+  const blob = new Blob(chunks, { type: mime });
+  // quick checks: duration and loudness of what was recorded
+  let audioPeak = 0;
+  try {
+    const buf = await new OfflineAudioContext(1, 1, 44100).decodeAudioData(await blob.arrayBuffer());
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i += 64) audioPeak = Math.max(audioPeak, Math.abs(d[i]));
+    window.__audioSeconds = buf.duration;
+    // loudness per 5 s, to confirm the music runs under the whole video
+    const win = buf.sampleRate * 5;
+    window.__rms = [];
+    for (let s0 = 0; s0 < d.length; s0 += win) {
+      let sum = 0, n = 0;
+      for (let i = s0; i < Math.min(d.length, s0 + win); i += 16) { sum += d[i] * d[i]; n++; }
+      window.__rms.push(Number(Math.sqrt(sum / n).toFixed(3)));
+    }
+  } catch (e) {
+    window.__audioErr = String(e);
+  }
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  return { mime, bytes: blob.size, late, misses, frames: frames.length, audioPeak, audioSeconds: window.__audioSeconds ?? null, rms5s: window.__rms ?? null, audioErr: window.__audioErr ?? null };
+};
+window.encoderReady = true;
+</script>
+</body>
+</html>

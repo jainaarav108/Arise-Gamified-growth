@@ -1,0 +1,10 @@
+node_modules
+dist
+dev-dist
+*.log
+.vercel
+.env*
+!.env.example
+supabase/.temp
+video/out
+*.mp4
