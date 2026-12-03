@@ -4,7 +4,8 @@ import { RANKS } from '../game/engine';
 import type { Rank, SystemEvent } from '../game/types';
 import { useGame } from '../store';
 import { Icon } from './icons';
-import { Counter, RANK_HEX, RankBadge } from './ui';
+import { STATS } from '../game/types';
+import { Counter, RANK_HEX, RankBadge, STAT_INFO } from './ui';
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 
@@ -71,25 +72,40 @@ function LevelUp({ e }: { e: Extract<SystemEvent, { kind: 'levelUp' }> }) {
           <span className="font-display text-2xl font-semibold text-white/60">LV</span>
           <LevelRoll from={from} to={e.level} />
         </motion.div>
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.8, duration: 0.5 }}
-          className="mx-auto mt-6 inline-flex items-center gap-2 rounded-full bg-gold/15 px-4 py-2 text-gold ring-1 ring-gold/40"
-        >
-          <Icon name="elixir" size={16} />
-          <span className="font-display text-sm font-semibold uppercase tracking-[0.14em]">+{e.points} stat points</span>
+        <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.8, duration: 0.5 }} className="mt-6">
+          <p className="font-display text-[11px] font-semibold uppercase tracking-[0.3em] text-white/50">Your training paid off</p>
+          <div className="mt-3 flex flex-wrap justify-center gap-2">
+            {STATS.filter((st) => e.gains?.[st]).map((st, i) => (
+              <motion.span
+                key={st}
+                initial={{ scale: 0.4, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                transition={{ delay: 1 + i * 0.12, type: 'spring', stiffness: 260, damping: 16 }}
+                className={`inline-flex items-center gap-1.5 rounded-full bg-white/[0.07] px-3 py-1.5 ring-1 ring-white/15 ${STAT_INFO[st].color}`}
+              >
+                {STAT_INFO[st].icon}
+                <span className="num text-base font-bold">+{e.gains![st]}</span>
+                <span className="font-display text-xs font-semibold">{st}</span>
+              </motion.span>
+            ))}
+            {!e.gains && (
+              <span className="inline-flex items-center gap-2 rounded-full bg-gold/15 px-4 py-2 text-gold ring-1 ring-gold/40">
+                <Icon name="elixir" size={16} />
+                <span className="font-display text-sm font-semibold uppercase tracking-[0.14em]">+{e.points} stat points</span>
+              </span>
+            )}
+          </div>
         </motion.div>
-        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1.1 }}>
+        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1.3 }}>
           <button
-            className="btn-solid mx-auto mt-6 !bg-gold !px-6"
+            className="btn mx-auto mt-6 !px-5"
             onClick={(ev) => {
               ev.stopPropagation();
               useGame.getState().dismissEvent();
               openTab('status');
             }}
           >
-            Spend points <Icon name="arrow" size={16} />
+            See my stats <Icon name="arrow" size={16} />
           </button>
         </motion.div>
         <Hint delay={1.4} />
@@ -320,11 +336,13 @@ function body(e: SystemEvent): ReactNode {
       return <DailyClear e={e} />;
     case 'penaltyCleared':
       return <SealBroken />;
+    case 'gateCleared':
+      return <ItemCard icon="guild" title="Gate cleared" big={`+${e.xp} XP`} color="#3ddc97" body={`${e.title} has fallen. Your guild cleared it together: +${e.gold} Gold for your share of the work.`} />;
     case 'shieldUsed':
       return <ItemCard icon="shield" title="Streak Shield" big={`${e.streak} days`} color="#5ce1ff" body="Your shield absorbed a failed day. The streak survives and there is no penalty. Don't count on it twice." />;
     case 'itemUsed':
       if (e.item === 'potion') return <ItemCard icon="potion" title="XP Potion" big="×2 XP" color="#ffb547" body="Every quest you complete today gives double XP." />;
-      if (e.item === 'elixir') return <ItemCard icon="elixir" title="Stat Elixir" big="+1 point" color="#ffb547" body="You gained a stat point. Spend it in Status." />;
+      if (e.item === 'elixir') return <ItemCard icon="elixir" title="Stat Elixir" big="+1 point" color="#ffb547" body="A stat point went to the stat you trained most this week." />;
       return null;
     default:
       return null;

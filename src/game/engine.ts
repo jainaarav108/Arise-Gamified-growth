@@ -4,9 +4,11 @@
  * backend arrives, the same rules move into database functions so XP can't be
  * edited from the browser.
  */
-import { PENALTY_QUESTS, QUEST_LIBRARY, TIER_REWARD } from './quests.ts';
+import { FOCUS_INFO, PENALTY_QUESTS, QUEST_LIBRARY, TIER_REWARD } from './quests.ts';
 import type {
+  Assessment,
   DailyQuest,
+  TrainingPlan,
   GuildQuest,
   ItemId,
   Reward,
@@ -124,6 +126,225 @@ export function unspentPoints(p: Player): number {
   return POINTS_PER_LEVEL * (levelInfo(p.totalXp).level - 1) + (p.bonusPoints ?? 0) - spent;
 }
 
+// ---------- stat growth ----------
+const ZERO = (): Record<Stat, number> => ({ STR: 0, AGI: 0, VIT: 0, INT: 0, PER: 0 });
+const addStats = (a: Record<Stat, number>, b: Partial<Record<Stat, number>>): Record<Stat, number> => {
+  const out = { ...a };
+  for (const s of STATS) out[s] = Math.max(0, out[s] + (b[s] ?? 0));
+  return out;
+};
+
+/** Split n points across the stats in proportion to `weights` (largest remainder; equal if all zero). */
+export function splitPoints(n: number, weights: Record<Stat, number>): Partial<Record<Stat, number>> {
+  const total = STATS.reduce((a, s) => a + Math.max(0, weights[s] ?? 0), 0);
+  const rows = STATS.map((s) => ({ s, v: ((total > 0 ? Math.max(0, weights[s] ?? 0) : 1) / (total > 0 ? total : STATS.length)) * n }));
+  const out: Partial<Record<Stat, number>> = {};
+  let left = n;
+  for (const r of rows) {
+    const f = Math.floor(r.v);
+    if (f) {
+      out[r.s] = f;
+      left -= f;
+    }
+  }
+  rows.sort((a, b) => b.v - Math.floor(b.v) - (a.v - Math.floor(a.v)) || b.v - a.v);
+  for (let i = 0; left > 0 && i < rows.length; i++, left--) out[rows[i].s] = (out[rows[i].s] ?? 0) + 1;
+  return out;
+}
+
+/** The Monday of the player's current game day. */
+function currentWeek(state: GameState): string {
+  return weekStart(state.today?.date ?? dateKey(new Date(), state.player?.timezone));
+}
+
+/** What decides where level-up points go: this week's stat XP, else the training plan, else all-time stat XP. */
+export function growthWeights(state: GameState): Record<Stat, number> {
+  const p = state.player!;
+  const wk = p.week && p.week.start === currentWeek(state) ? p.week.statXp : null;
+  if (wk && STATS.some((s) => wk[s] > 0)) return wk;
+  if (state.plan && STATS.some((s) => state.plan!.slots[s] > 0)) return state.plan.slots;
+  return p.statXp;
+}
+
+function growLevels(state: GameState, player: Player, from: number, to: number) {
+  let p = player;
+  const total: Partial<Record<Stat, number>> = {};
+  const levelGains = { ...(p.levelGains ?? {}) };
+  for (let lvl = from + 1; lvl <= to; lvl++) {
+    const g = splitPoints(POINTS_PER_LEVEL, growthWeights({ ...state, player: p }));
+    p = { ...p, allocated: addStats(p.allocated, g) };
+    levelGains[lvl] = g;
+    for (const s of STATS) if (g[s]) total[s] = (total[s] ?? 0) + g[s]!;
+  }
+  return { player: { ...p, levelGains }, gains: total };
+}
+
+function shrinkLevels(player: Player, to: number, from: number): Player {
+  let p = player;
+  const levelGains = { ...(p.levelGains ?? {}) };
+  for (let lvl = from; lvl > to; lvl--) {
+    let g = levelGains[lvl];
+    if (!g) {
+      // a level from before automatic growth: take the points back from the biggest stats
+      g = {};
+      const order = [...STATS].sort((a, b) => p.allocated[b] - p.allocated[a]);
+      for (let i = 0; i < POINTS_PER_LEVEL; i++) {
+        const s = order[i % order.length];
+        if (p.allocated[s] - (g[s] ?? 0) > 0) g[s] = (g[s] ?? 0) + 1;
+      }
+    }
+    const neg: Partial<Record<Stat, number>> = {};
+    for (const s of STATS) if (g[s]) neg[s] = -g[s]!;
+    p = { ...p, allocated: addStats(p.allocated, neg) };
+    delete levelGains[lvl];
+  }
+  return { ...p, levelGains };
+}
+
+// ---------- assessment ----------
+/** Reaction test -> 0..3 (a quick tap is around 250 ms). */
+export const reactionLevel = (ms: number) => (ms < 270 ? 3 : ms < 330 ? 2 : ms < 420 ? 1 : 0);
+
+/** Starting stats from the Awakening assessment: every stat lands between 6 and 18. */
+export function scoreAssessment(a: Assessment): Record<Stat, number> {
+  const c = (x: unknown) => Math.max(0, Math.min(3, Math.round(Number(x) || 0)));
+  const v = (lvl: number) => Math.round(6 + lvl * 4);
+  return {
+    STR: v(c(a.pushups)),
+    AGI: v(c(a.run)),
+    VIT: v((c(a.sleep) + c(a.energy)) / 2),
+    INT: v((c(a.reading) + c(a.math)) / 2),
+    PER: v((c(a.screen) + reactionLevel(Number(a.reactionMs) || 999)) / 2),
+  };
+}
+
+// ---------- training plan ----------
+export const PLAN_MAX_PER_STAT = 4;
+export const PLAN_MAX_TOTAL = 8;
+export const planTotal = (slots: Record<Stat, number>) => STATS.reduce((n, s) => n + slots[s], 0);
+
+/** Whole numbers, 0-4 per stat, 1-8 in total. */
+export function clampSlots(slots: Partial<Record<Stat, number>>): Record<Stat, number> {
+  const out = ZERO();
+  for (const s of STATS) out[s] = Math.max(0, Math.min(PLAN_MAX_PER_STAT, Math.round(Number(slots[s]) || 0)));
+  while (planTotal(out) > PLAN_MAX_TOTAL) {
+    const top = [...STATS].sort((a, b) => out[b] - out[a])[0];
+    out[top]--;
+  }
+  if (planTotal(out) === 0) out.STR = 1;
+  return out;
+}
+
+/** A first plan from the chosen focus areas and daily time: 3-6 quests, spread over the focus stats. */
+export function defaultPlan(focus: Focus[], minutes: number): Record<Stat, number> {
+  const total = minutes <= 15 ? 3 : minutes <= 30 ? 4 : minutes <= 60 ? 5 : 6;
+  const order: Stat[] = [];
+  const map: Record<Focus, Stat[]> = { body: ['STR', 'AGI'], health: ['VIT'], mind: ['INT'], focus: ['PER'], discipline: ['PER', 'VIT'] };
+  for (const f of focus) for (const s of map[f] ?? [FOCUS_INFO[f].stat]) if (!order.includes(s)) order.push(s);
+  if (!order.length) order.push(...STATS);
+  const slots = ZERO();
+  for (let i = 0; i < total; i++) slots[order[i % order.length]]++;
+  return clampSlots(slots);
+}
+
+function slotsFromQuests(state: GameState, ids: string[]): Record<Stat, number> {
+  const map = new Map(allTemplates(state).map((t) => [t.id, t]));
+  const slots = ZERO();
+  for (const id of ids) {
+    const t = map.get(id);
+    if (t) slots[t.stat]++;
+  }
+  return slots;
+}
+
+/** Small stable hash, so a day's rotation is the same on the phone and the server. */
+export function stableHash(str: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+/**
+ * The day's quests from the plan: the same number per stat every day, different quests within each stat.
+ * Yesterday's quests go to the back of the line, so the list changes day to day.
+ */
+export function rotateQuests(state: GameState, date: string, slots: Record<Stat, number>, keep: DailyQuest[] = []): DailyQuest[] {
+  const excluded = new Set(state.excludedQuestIds ?? []);
+  const yesterday = new Set(state.today && state.today.date !== date ? state.today.quests.map((q) => q.templateId) : []);
+  const out = [...keep];
+  for (const s of STATS) {
+    const need = slots[s] - keep.filter((q) => q.stat === s).length;
+    if (need <= 0) continue;
+    const pool = allTemplates(state).filter((t) => t.stat === s && !excluded.has(t.id) && !out.some((q) => q.templateId === t.id));
+    pool.sort((a, b) => Number(yesterday.has(a.id)) - Number(yesterday.has(b.id)) || stableHash(date + a.id) - stableHash(date + b.id));
+    out.push(...pool.slice(0, need).map(toDaily));
+  }
+  return out;
+}
+
+/** On a new week, next week's plan (if set) takes over; otherwise the plan carries on. */
+function rollPlan(state: GameState, date: string): GameState {
+  const wk = weekStart(date);
+  if (state.nextPlan && state.nextPlan.week <= wk) {
+    const { nextPlan, ...rest } = state;
+    return { ...rest, plan: { slots: nextPlan.slots, week: wk } };
+  }
+  if (state.plan && state.plan.week !== wk) return { ...state, plan: { ...state.plan, week: wk } };
+  return state;
+}
+
+/** Sunday, and next week's plan isn't set yet. */
+export function needsWeeklyPlan(state: GameState, date = state.today?.date): boolean {
+  if (!state.player || !date) return false;
+  const [y, m, d] = date.split('-').map(Number);
+  const sunday = new Date(Date.UTC(y, m - 1, d)).getUTCDay() === 0;
+  return sunday && state.nextPlan?.week !== addDays(weekStart(date), 7);
+}
+
+/**
+ * Set the training plan. 'next' starts next Monday. 'now' starts today if no quest is done yet,
+ * otherwise tomorrow (today's list stays as it is).
+ */
+export function setPlan(state: GameState, slots: Partial<Record<Stat, number>>, when: 'now' | 'next', now = new Date()): GameState {
+  if (!state.player) return state;
+  const clean = clampSlots(slots);
+  const date = state.today?.date ?? dateKey(now, state.player.timezone);
+  if (when === 'next') return { ...state, nextPlan: { slots: clean, week: addDays(weekStart(date), 7) } };
+  let s: GameState = { ...state, plan: { slots: clean, week: weekStart(date) } };
+  const t = s.today;
+  if (t && !t.quests.some((q) => q.done) && !t.clearedBonusGiven) s = { ...s, today: { ...t, quests: rotateQuests(s, t.date, clean) } };
+  return s;
+}
+
+/** Turn a quest off (or back on) for the rotation. */
+export function toggleExcluded(state: GameState, id: string): GameState {
+  const ex = state.excludedQuestIds ?? [];
+  return { ...state, excludedQuestIds: ex.includes(id) ? ex.filter((x) => x !== id) : [...ex, id].slice(0, 100) };
+}
+
+/**
+ * Brings older saves up to date: points left unspent are given out (growth is automatic now),
+ * and a training plan is made from the quests they had picked, same number per stat.
+ */
+export function migrate(state: GameState, date?: string): GameState {
+  const p = state.player;
+  if (!p) return state;
+  let s = state;
+  if (p.growth !== 'auto') {
+    const n = unspentPoints(p);
+    const g = n > 0 ? splitPoints(n, p.statXp) : {};
+    s = { ...s, player: { ...p, growth: 'auto', allocated: addStats(p.allocated, g) } };
+  }
+  if (!s.plan) {
+    const slots = slotsFromQuests(s, s.activeQuestIds);
+    if (planTotal(slots) > 0) s = { ...s, plan: { slots: clampSlots(slots), week: weekStart(date ?? currentWeek(s)) } };
+  }
+  return s;
+}
+
 // ---------- quests ----------
 export function allTemplates(state: GameState): QuestTemplate[] {
   return [...QUEST_LIBRARY, ...state.customQuests];
@@ -142,7 +363,9 @@ function pickPenalty(date: string): DailyQuest {
 
 function buildToday(state: GameState, date: string, penalty: boolean): Today {
   const map = new Map(allTemplates(state).map((t) => [t.id, t]));
-  const quests = state.activeQuestIds.map((id) => map.get(id)).filter(Boolean).map((t) => toDaily(t!));
+  const quests = state.plan
+    ? rotateQuests(state, date, state.plan.slots)
+    : state.activeQuestIds.map((id) => map.get(id)).filter(Boolean).map((t) => toDaily(t!));
   return { date, quests, penalty: penalty ? pickPenalty(date) : null, clearedBonusGiven: false, awarded: {}, bonus: null };
 }
 
@@ -150,12 +373,15 @@ function buildToday(state: GameState, date: string, penalty: boolean): Today {
 function applyXp(state: GameState, xp: number, gold: number, reason: string, events: SystemEvent[]): GameState {
   const p = state.player!;
   const before = levelInfo(p.totalXp).level;
-  const player: Player = { ...p, totalXp: Math.max(0, p.totalXp + xp), gold: Math.max(0, p.gold + gold) };
+  let player: Player = { ...p, totalXp: Math.max(0, p.totalXp + xp), gold: Math.max(0, p.gold + gold) };
   const after = levelInfo(player.totalXp).level;
   if (after > before) {
-    events.push({ kind: 'levelUp', level: after, points: POINTS_PER_LEVEL * (after - before) });
+    let gains: Partial<Record<Stat, number>> | undefined;
+    if (player.growth === 'auto') ({ player, gains } = growLevels(state, player, before, after));
+    events.push({ kind: 'levelUp', level: after, points: POINTS_PER_LEVEL * (after - before), gains });
     if (rankForLevel(after) !== rankForLevel(before)) events.push({ kind: 'rankUp', rank: rankForLevel(after) });
   } else if (after < before) {
+    if (player.growth === 'auto') player = shrinkLevels(player, after, before);
     events.push({ kind: 'levelDown', level: after });
   }
   return {
@@ -168,7 +394,13 @@ function applyXp(state: GameState, xp: number, gold: number, reason: string, eve
 function applyStatXp(state: GameState, stat: Stat, amount: number, events: SystemEvent[]): GameState {
   const p = state.player!;
   const before = statValue(p, stat);
-  const player = { ...p, statXp: { ...p.statXp, [stat]: Math.max(0, p.statXp[stat] + amount) } };
+  const wk = currentWeek(state);
+  const week = p.week?.start === wk ? p.week : { start: wk, statXp: ZERO() };
+  const player = {
+    ...p,
+    statXp: { ...p.statXp, [stat]: Math.max(0, p.statXp[stat] + amount) },
+    week: { start: wk, statXp: { ...week.statXp, [stat]: Math.max(0, week.statXp[stat] + amount) } },
+  };
   const after = statValue(player, stat);
   if (after > before) events.push({ kind: 'statUp', stat, value: after });
   return { ...state, player };
@@ -179,8 +411,13 @@ export interface AwakenInput {
   name: string;
   focus: Focus[];
   hardMode: boolean;
+  /** older clients: a fixed quest list (turned into a plan with the same count per stat) */
   questIds: string[];
   timezone?: string;
+  /** the Awakening assessment; sets the starting stats */
+  assessment?: Assessment;
+  /** quests per stat per day */
+  plan?: Partial<Record<Stat, number>>;
 }
 
 export function awaken(state: GameState, input: AwakenInput, now = new Date()): GameState {
@@ -192,7 +429,8 @@ export function awaken(state: GameState, input: AwakenInput, now = new Date()): 
     focus: ['PER'],
     discipline: ['PER', 'VIT'],
   };
-  for (const f of input.focus) for (const s of bonus[f]) base[s] += 2;
+  if (input.assessment) Object.assign(base, scoreAssessment(input.assessment));
+  else for (const f of input.focus) for (const s of bonus[f]) base[s] += 2;
   const zero = { STR: 0, AGI: 0, VIT: 0, INT: 0, PER: 0 };
   const player: Player = {
     name: input.name.trim() || 'Hunter',
@@ -209,9 +447,15 @@ export function awaken(state: GameState, input: AwakenInput, now = new Date()): 
     questsCompleted: 0,
     daysCleared: 0,
     penaltiesTaken: 0,
+    growth: 'auto',
   };
-  const next: GameState = { ...state, player, activeQuestIds: input.questIds, history: {}, log: [], today: null };
-  return { ...next, today: buildToday(next, dateKey(now, input.timezone), false) };
+  const date = dateKey(now, input.timezone);
+  const { nextPlan: _old, ...prev } = state;
+  const base0: GameState = { ...prev, player, activeQuestIds: input.questIds, history: {}, log: [], today: null };
+  const slots = input.plan ? clampSlots(input.plan) : slotsFromQuests(base0, input.questIds);
+  const plan: TrainingPlan | undefined = planTotal(slots) > 0 ? { slots, week: weekStart(date) } : undefined;
+  const next: GameState = { ...base0, plan };
+  return { ...next, today: buildToday(next, date, false) };
 }
 
 /**
@@ -223,6 +467,7 @@ export function tick(state: GameState, now = new Date()): { state: GameState; ev
   const events: SystemEvent[] = [];
   if (!state.player) return { state, events };
   const todayKey = dateKey(now, state.player.timezone);
+  state = migrate(state, todayKey);
   if (!state.today) return { state: { ...state, today: buildToday(state, todayKey, false) }, events };
   const gap = daysBetween(state.today.date, todayKey);
   if (gap <= 0) return { state, events };
@@ -265,6 +510,7 @@ export function tick(state: GameState, now = new Date()): { state: GameState; ev
     events.unshift({ kind: 'penalty', missedDays: Math.max(missedDays, 1), xpLost, brokenStreak });
   }
 
+  s = rollPlan(s, todayKey);
   s = { ...s, today: buildToday(s, todayKey, penalize) };
   return { state: s, events };
 }
@@ -287,8 +533,8 @@ export function toggleQuest(state: GameState, templateId: string): { state: Game
     const xp = Math.round(quest.xp * mult);
     const quests = t.quests.map((q, i) => (i === idx ? { ...q, done: true } : q));
     s = { ...s, today: { ...t, quests, awarded: { ...t.awarded, [templateId]: xp } } };
-    s = applyXp(s, xp, quest.gold, quest.title, events);
     s = applyStatXp(s, quest.stat, xp, events);
+    s = applyXp(s, xp, quest.gold, quest.title, events);
     s = { ...s, player: { ...s.player!, questsCompleted: s.player!.questsCompleted + 1 } };
 
     if (quests.every((q) => q.done) && !t.clearedBonusGiven) {
@@ -347,7 +593,8 @@ export function allocatePoint(state: GameState, stat: Stat): GameState {
 export function setActiveQuests(state: GameState, ids: string[]): GameState {
   let s: GameState = { ...state, activeQuestIds: ids };
   const t = s.today;
-  if (t && !t.clearedBonusGiven) {
+  // with a training plan the day is built by rotation; the list only matters for older clients
+  if (t && !t.clearedBonusGiven && !s.plan) {
     const map = new Map(allTemplates(s).map((x) => [x.id, x]));
     const kept = t.quests.filter((q) => q.done || ids.includes(q.templateId));
     const added = ids.filter((id) => !kept.some((q) => q.templateId === id)).map((id) => map.get(id)).filter(Boolean).map((x) => toDaily(x!));
@@ -420,8 +667,10 @@ export function useItem(state: GameState, id: ItemId): Result {
     case 'pass':
       if (!isSealed(t)) return same(state);
       return { state: take({ ...state, today: { ...t, penalty: { ...t.penalty!, done: true } } }), events: [...events, { kind: 'penaltyCleared' }] };
-    case 'elixir':
-      return { state: take({ ...state, player: { ...p, bonusPoints: (p.bonusPoints ?? 0) + 1 } }), events };
+    case 'elixir': {
+      const g = p.growth === 'auto' ? splitPoints(1, growthWeights(state)) : {};
+      return { state: take({ ...state, player: { ...p, bonusPoints: (p.bonusPoints ?? 0) + 1, allocated: addStats(p.allocated, g) } }), events };
+    }
     default:
       return same(state);
   }
@@ -465,8 +714,8 @@ export function toggleGuildQuest(state: GameState, quest: GuildQuest): Result {
     const xp = Math.round(r.xp * streakMultiplier(state.player.streak) * (t.boost ?? 1));
     s = { ...s, today: { ...t, guildDone: { ...done, [quest.id]: { xp, gold: r.gold, title: quest.title } } } };
     events.push({ kind: 'guildQuest', title: quest.title, xp });
-    s = applyXp(s, xp, r.gold, `Guild: ${quest.title}`, events);
     s = applyStatXp(s, quest.stat, xp, events);
+    s = applyXp(s, xp, r.gold, `Guild: ${quest.title}`, events);
     s = { ...s, player: { ...s.player!, guildQuestsDone: (s.player!.guildQuestsDone ?? 0) + 1 } };
   } else {
     const prev = done[quest.id];
@@ -477,5 +726,28 @@ export function toggleGuildQuest(state: GameState, quest: GuildQuest): Result {
     s = applyStatXp(s, quest.stat, -prev.xp, events);
     s = { ...s, player: { ...s.player!, guildQuestsDone: Math.max(0, (s.player!.guildQuestsDone ?? 0) - 1) } };
   }
+  return { state: s, events };
+}
+
+// ---------- guild gates ----------
+export interface GateReward {
+  id: string;
+  title: string;
+  xp: number;
+  gold: number;
+  /** stats of the gate quests this player helped with; the XP trains them evenly */
+  stats: Stat[];
+}
+
+/** XP and Gold for helping clear a guild Gate. Each Gate pays once. */
+export function claimGateReward(state: GameState, gate: GateReward): Result {
+  const p = state.player;
+  if (!p || (p.claimedGates ?? []).includes(gate.id)) return same(state);
+  const events: SystemEvent[] = [{ kind: 'gateCleared', title: gate.title, xp: gate.xp, gold: gate.gold }];
+  let s: GameState = { ...state, player: { ...p, claimedGates: [...(p.claimedGates ?? []), gate.id].slice(-60) } };
+  const stats = gate.stats.length ? gate.stats : (['STR'] as Stat[]);
+  const each = Math.floor(gate.xp / stats.length);
+  for (const st of stats) s = applyStatXp(s, st, each, events);
+  s = applyXp(s, gate.xp, gate.gold, `Gate cleared: ${gate.title}`, events);
   return { state: s, events };
 }

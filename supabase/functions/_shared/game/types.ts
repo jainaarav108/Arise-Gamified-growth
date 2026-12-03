@@ -65,6 +65,35 @@ export interface Player {
   inventory?: Partial<Record<ItemId, number>>;
   guildQuestsDone?: number;
   goldSpent?: number;
+  /** 'auto': level-up points go to the stats trained that week (no manual spending). */
+  growth?: 'auto';
+  /** XP earned per stat this week (Monday to Sunday); decides where level-up points go. */
+  week?: { start: string; statXp: Record<Stat, number> };
+  /** Points given at each level-up, so a level-down can take back exactly those. */
+  levelGains?: Record<string, Partial<Record<Stat, number>>>;
+  /** Guild Gates whose reward this player has already received. */
+  claimedGates?: string[];
+}
+
+/** Answers from the Awakening assessment. Levels run 0 (low) to 3 (high). */
+export interface Assessment {
+  pushups: number;
+  run: number;
+  sleep: number;
+  energy: number;
+  reading: number;
+  /** correct answers in the 3-question mental math test */
+  math: number;
+  /** average reaction time in the tap test, ms */
+  reactionMs: number;
+  /** daily screen time level: 0 = 6h+ … 3 = under 2h */
+  screen: number;
+}
+
+/** How many quests of each stat the player gets every day, from the Monday `week`. */
+export interface TrainingPlan {
+  slots: Record<Stat, number>;
+  week: string;
 }
 
 export type ItemId = 'shield' | 'potion' | 'pass' | 'elixir';
@@ -108,11 +137,17 @@ export interface GameState {
   history: Record<string, DayRecord>;
   log: XpEvent[];
   rewards?: Reward[];
+  /** This week's training plan. With a plan, daily quests rotate within each stat. */
+  plan?: TrainingPlan;
+  /** Next week's plan, set on Sunday (or any day); takes over on Monday. */
+  nextPlan?: TrainingPlan;
+  /** Quests the player turned off; they never get rotated in. */
+  excludedQuestIds?: string[];
 }
 
 /** Things the UI should celebrate after an action. */
 export type SystemEvent =
-  | { kind: 'levelUp'; level: number; points: number }
+  | { kind: 'levelUp'; level: number; points: number; gains?: Partial<Record<Stat, number>> }
   | { kind: 'rankUp'; rank: Rank }
   | { kind: 'levelDown'; level: number }
   | { kind: 'dailyClear'; xp: number; gold: number; streak: number }
@@ -122,4 +157,5 @@ export type SystemEvent =
   | { kind: 'shieldUsed'; streak: number }
   | { kind: 'itemUsed'; item: ItemId }
   | { kind: 'purchase'; title: string; cost: number }
-  | { kind: 'guildQuest'; title: string; xp: number };
+  | { kind: 'guildQuest'; title: string; xp: number }
+  | { kind: 'gateCleared'; title: string; xp: number; gold: number };

@@ -3,7 +3,8 @@
 // Players can't write their save directly, so XP can't be faked from the browser.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import * as E from '../_shared/game/engine.ts';
-import { STATS, type GameState, type GuildQuest, type ItemId, type Stat, type SystemEvent, type Tier } from '../_shared/game/types.ts';
+import * as G from '../_shared/game/gates.ts';
+import { STATS, type Assessment, type GameState, type GuildQuest, type ItemId, type Stat, type SystemEvent, type Tier } from '../_shared/game/types.ts';
 import { Conflict, loadState, saveState } from '../_shared/persist.ts';
 
 const cors = {
@@ -32,6 +33,30 @@ const ids = (v: unknown): string[] => {
 
 type Action = { action: string; args?: Record<string, unknown> };
 
+const slotsArg = (v: unknown): Partial<Record<Stat, number>> => {
+  if (!v || typeof v !== 'object') throw new BadRequest('Invalid plan');
+  const out: Partial<Record<Stat, number>> = {};
+  for (const s of STATS) {
+    const n = Number((v as Record<string, unknown>)[s] ?? 0);
+    if (!Number.isInteger(n) || n < 0 || n > E.PLAN_MAX_PER_STAT) throw new BadRequest('Invalid plan');
+    out[s] = n;
+  }
+  return out;
+};
+
+const assessmentArg = (v: unknown): Assessment | undefined => {
+  if (!v || typeof v !== 'object') return undefined;
+  const a = v as Record<string, unknown>;
+  const lvl = (k: string) => {
+    const n = Number(a[k]);
+    if (!Number.isInteger(n) || n < 0 || n > 3) throw new BadRequest('Invalid assessment');
+    return n;
+  };
+  const ms = Number(a.reactionMs);
+  if (!Number.isFinite(ms) || ms < 100 || ms > 5000) throw new BadRequest('Invalid assessment');
+  return { pushups: lvl('pushups'), run: lvl('run'), sleep: lvl('sleep'), energy: lvl('energy'), reading: lvl('reading'), math: lvl('math'), reactionMs: Math.round(ms), screen: lvl('screen') };
+};
+
 function apply(state: GameState, { action, args = {} }: Action): { state: GameState; events: SystemEvent[] } {
   const none = (s: GameState) => ({ state: s, events: [] as SystemEvent[] });
   switch (action) {
@@ -46,8 +71,10 @@ function apply(state: GameState, { action, args = {} }: Action): { state: GameSt
           name: str(args.name, 20),
           focus: focus as E.AwakenInput['focus'],
           hardMode: !!args.hardMode,
-          questIds: ids(args.questIds),
+          questIds: ids(args.questIds ?? []),
           timezone: typeof args.timezone === 'string' ? args.timezone.slice(0, 64) : 'UTC',
+          assessment: assessmentArg(args.assessment),
+          plan: args.plan ? slotsArg(args.plan) : undefined,
         }),
       );
     }
@@ -57,6 +84,16 @@ function apply(state: GameState, { action, args = {} }: Action): { state: GameSt
       return E.clearPenalty(state);
     case 'allocate':
       return none(E.allocatePoint(state, stat(args.stat)));
+    case 'setPlan':
+      if (args.when !== 'now' && args.when !== 'next') throw new BadRequest('Invalid plan time');
+      return none(E.setPlan(state, slotsArg(args.slots), args.when));
+    case 'toggleExcluded':
+      return none(E.toggleExcluded(state, str(args.id, 60)));
+    case 'claimGate': {
+      const g = args.gate as E.GateReward | undefined; // looked up server-side, never trusted from the client
+      if (!g) throw new BadRequest('Gate not found');
+      return E.claimGateReward(state, g);
+    }
     case 'setActiveQuests':
       return none(E.setActiveQuests(state, ids(args.ids)));
     case 'addCustomQuest': {
@@ -121,6 +158,34 @@ Deno.serve(async (req) => {
     return json({ error: 'Bad JSON' }, 400);
   }
 
+  if (body.action === 'gate') {
+    try {
+      return json(await currentGate(admin, uid));
+    } catch (e) {
+      console.error(e);
+      return json({ error: 'Server error' }, 500);
+    }
+  }
+
+  // a Gate reward: the Gate must be cleared, in your guild, and you must have helped
+  if (body.action === 'claimGate') {
+    const gateId = String(body.args?.id ?? '');
+    const { data: m } = await admin.from('guild_members').select('guild_id').eq('player_id', uid).maybeSingle();
+    const { data: g } = m
+      ? await admin.from('gates').select('id, title, status, reward_xp, reward_gold').eq('id', gateId).eq('guild_id', m.guild_id).maybeSingle()
+      : { data: null };
+    if (!g || g.status !== 'cleared') return json({ error: 'That Gate is not cleared' }, 400);
+    const { data: qs } = await admin.from('gate_quests').select('id, stat').eq('gate_id', g.id);
+    const { data: mine } = await admin
+      .from('gate_contributions')
+      .select('quest_id, amount')
+      .eq('player_id', uid)
+      .in('quest_id', (qs ?? []).map((q) => q.id));
+    const helped = (mine ?? []).filter((c) => c.amount > 0).map((c) => (qs ?? []).find((q) => q.id === c.quest_id)?.stat as Stat);
+    if (!helped.length) return json({ error: 'Only hunters who helped clear the Gate get its reward' }, 400);
+    body = { action: 'claimGate', args: { gate: { id: g.id, title: g.title, xp: g.reward_xp, gold: g.reward_gold, stats: [...new Set(helped)] } } };
+  }
+
   // guild quests come from the database, not from the request
   if (body.action === 'toggleGuildQuest') {
     const id = String(body.args?.id ?? '');
@@ -165,3 +230,69 @@ Deno.serve(async (req) => {
   }
   return json({ error: 'Busy, try again' }, 409);
 });
+
+// ---------- Gates ----------
+/** The guild's current Gate (opening one if today is a Gate day), its quests and everyone's effort. */
+async function currentGate(admin: ReturnType<typeof createClient>, uid: string) {
+  const { data: m } = await admin.from('guild_members').select('guild_id').eq('player_id', uid).maybeSingle();
+  if (!m) return { gate: null };
+  const guildId = m.guild_id as string;
+  const now = new Date();
+  const today = E.dateKey(now, 'UTC');
+
+  // Gates past their time without being cleared have failed
+  await admin.from('gates').update({ status: 'failed' }).eq('guild_id', guildId).eq('status', 'open').lt('closes_at', now.toISOString());
+
+  const { data: open } = await admin.from('gates').select('id').eq('guild_id', guildId).eq('status', 'open').maybeSingle();
+  if (!open && G.isGateDay(guildId, today)) {
+    const { data: roster } = await admin.from('guild_members').select('player_id').eq('guild_id', guildId);
+    const { data: profs } = await admin.from('profiles').select('id, level, today_date').in('id', (roster ?? []).map((r) => r.player_id));
+    const weekAgo = E.addDays(today, -7);
+    const active = (profs ?? []).filter((p) => (p.today_date ?? '') >= weekAgo);
+    const pool = active.length ? active : profs ?? [];
+    const avg = pool.reduce((n, p) => n + (p.level ?? 1), 0) / Math.max(1, pool.length);
+    const plan = G.designGate(guildId, today, Math.max(1, active.length), avg);
+    const { data: gate, error } = await admin
+      .from('gates')
+      .insert({
+        guild_id: guildId,
+        title: plan.title,
+        rank: plan.rank,
+        opened_on: today,
+        opens_at: now.toISOString(),
+        closes_at: new Date(now.getTime() + G.GATE_HOURS * 3_600_000).toISOString(),
+        members: plan.members,
+        reward_xp: plan.reward_xp,
+        reward_gold: plan.reward_gold,
+      })
+      .select('id')
+      .maybeSingle();
+    // a guildmate may have opened today's Gate a moment ago (unique per guild per day): that's fine
+    if (gate && !error) {
+      await admin.from('gate_quests').insert(plan.quests.map((q) => ({ ...q, gate_id: gate.id })));
+      const { data: me } = await admin.from('profiles').select('name').eq('id', uid).maybeSingle();
+      await admin.from('activity').insert({ guild_id: guildId, player_id: uid, name: me?.name ?? 'Hunter', kind: 'gateOpened', payload: { title: plan.title, rank: plan.rank } });
+    }
+  }
+
+  // show the open Gate, or the latest one from the last 3 days (so a cleared Gate can be claimed)
+  const { data: gate } = await admin
+    .from('gates')
+    .select('*')
+    .eq('guild_id', guildId)
+    .gte('opens_at', new Date(now.getTime() - 3 * 86_400_000).toISOString())
+    .order('opens_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const next = G.nextGateDay(guildId, E.addDays(today, gate?.status === 'open' ? 1 : 0));
+  if (!gate) return { gate: null, next };
+  const { data: quests } = await admin.from('gate_quests').select('*').eq('gate_id', gate.id).order('position');
+  const { data: contributions } = await admin
+    .from('gate_contributions')
+    .select('quest_id, player_id, name, amount')
+    .in('quest_id', (quests ?? []).map((q) => q.id));
+  const save = await loadState(admin, uid);
+  const helped = (contributions ?? []).some((c) => c.player_id === uid && c.amount > 0);
+  const claimed = (save?.state.player?.claimedGates ?? []).includes(gate.id);
+  return { gate, quests: quests ?? [], contributions: contributions ?? [], claimable: gate.status === 'cleared' && helped && !claimed, claimed, next };
+}

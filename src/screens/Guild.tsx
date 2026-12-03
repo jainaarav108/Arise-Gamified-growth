@@ -1,5 +1,7 @@
 import { Icon } from '../components/icons';
+import { GateCard } from '../components/GateCard';
 import { Podium } from '../components/Podium';
+import { useGate } from '../lib/useGate';
 import { endDemo } from '../lib/demo';
 import { levelInfo, rankForLevel } from '../game/engine';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -42,6 +44,10 @@ function feedText(a: ActivityRow) {
       return { icon: 'scroll', text: 'posted a guild quest: "' + p.title + '"', cls: 'text-mana' };
     case 'shieldUsed':
       return { icon: 'shield', text: 'was saved by a Streak Shield', cls: 'text-emerald-300' };
+    case 'gateOpened':
+      return { icon: 'lock', text: `found a Gate: ${p.title}`, cls: 'text-gold' };
+    case 'gateCleared':
+      return { icon: 'trophy', text: `struck the last blow: ${p.title} is cleared`, cls: 'text-mana' };
     case 'penalty':
       return { icon: 'warn', text: `fell into the Penalty Zone${Number(p.brokenStreak) ? ` · lost a ${p.brokenStreak}-day streak` : ''}`, cls: 'text-danger' };
     default:
@@ -196,6 +202,8 @@ export default function Guild() {
           </button>
         </div>
       </SystemWindow>
+
+      <GuildGate />
 
       <SystemWindow title="Leaderboard">
         <div className="mb-3 grid grid-cols-3 gap-1.5">
@@ -482,6 +490,7 @@ function DemoGuild() {
   ];
   return (
     <div className="space-y-4">
+      <GuildGate />
       <SystemWindow title="The Night Shift" right={<span className="pill bg-gold/10 text-gold ring-1 ring-gold/30">Demo guild</span>}>
         <Podium top={sample.slice(0, 3).map((p) => ({ ...p, unit: 'XP' }))} />
         <ol className="mt-3 space-y-2">
@@ -522,6 +531,18 @@ function DemoGuild() {
         </button>
         <p className="mt-2 text-center text-sm text-dim">This ends the demo and clears its save.</p>
       </SystemWindow>
+    </div>
+  );
+}
+
+/** The guild's Gate: shared quests everyone chips in on. */
+function GuildGate() {
+  const { view, error, contribute, claim, me } = useGate();
+  if (view === undefined) return <div className="sys-window h-28 animate-pulse" />;
+  return (
+    <div>
+      <GateCard view={view} me={me} onContribute={contribute} onClaim={claim} />
+      {error && <p className="mt-2 text-sm text-danger">{error}</p>}
     </div>
   );
 }

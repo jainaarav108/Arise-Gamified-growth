@@ -30,6 +30,9 @@ interface Store extends GameState {
   clearPenalty: () => void;
   allocate: (s: Stat) => void;
   setActiveQuests: (ids: string[]) => void;
+  setPlan: (slots: Partial<Record<Stat, number>>, when: 'now' | 'next') => void;
+  toggleExcluded: (id: string) => void;
+  claimGate: (gate: E.GateReward) => void;
   addCustomQuest: (q: Omit<QuestTemplate, 'id' | 'custom' | 'focus'>) => void;
   removeCustomQuest: (id: string) => void;
   setHardMode: (on: boolean) => void;
@@ -52,10 +55,13 @@ const pick = (s: GameState): GameState => ({
   history: s.history,
   log: s.log,
   rewards: s.rewards ?? [],
+  plan: s.plan,
+  nextPlan: s.nextPlan,
+  excludedQuestIds: s.excludedQuestIds ?? [],
 });
 
 /** Events that get a full-screen System window. Others are shown inline. */
-const POPUPS = new Set<SystemEvent['kind']>(['levelUp', 'rankUp', 'dailyClear', 'penalty', 'penaltyCleared', 'shieldUsed', 'itemUsed']);
+const POPUPS = new Set<SystemEvent['kind']>(['levelUp', 'rankUp', 'dailyClear', 'penalty', 'penaltyCleared', 'shieldUsed', 'itemUsed', 'gateCleared']);
 const showable = (e: SystemEvent) => POPUPS.has(e.kind) && !(e.kind === 'itemUsed' && e.item === 'pass');
 
 // server calls run one at a time, in order
@@ -153,6 +159,10 @@ export const useGame = create<Store>()(
         clearPenalty: () => act((g) => E.clearPenalty(g), 'clearPenalty'),
         allocate: (s) => act(plain((g) => E.allocatePoint(g, s)), 'allocate', { stat: s }),
         setActiveQuests: (ids) => act(plain((g) => E.setActiveQuests(g, ids)), 'setActiveQuests', { ids }),
+        setPlan: (slots, when) => act(plain((g) => E.setPlan(g, slots, when)), 'setPlan', { slots, when }),
+        toggleExcluded: (id) => act(plain((g) => E.toggleExcluded(g, id)), 'toggleExcluded', { id }),
+        // the server looks the Gate up itself; the local copy is just for an instant result
+        claimGate: (gate) => act((g) => E.claimGateReward(g, gate), 'claimGate', { id: gate.id }),
         addCustomQuest: (q) => {
           const id = E.newId('custom');
           act(plain((g) => E.addCustomQuest(g, q, id)), 'addCustomQuest', { ...q, id });

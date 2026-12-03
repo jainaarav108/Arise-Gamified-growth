@@ -3,7 +3,7 @@ import { useRef, useState } from 'react';
 import { Icon } from '../components/icons';
 import { Bar, Counter, RANK_HEX, RankBadge, STAT_INFO, SystemWindow } from '../components/ui';
 import { sfx } from '../fx';
-import { RANKS, STAT_XP_PER_POINT, addDays, dateKey, levelInfo, nextRank, rankForLevel, statValue, unspentPoints } from '../game/engine';
+import { RANKS, addDays, dateKey, levelInfo, nextRank, rankForLevel, statValue, weekStart } from '../game/engine';
 import { STATS, type Player } from '../game/types';
 import { shareCard } from '../lib/shareCard';
 import { useGame } from '../store';
@@ -215,44 +215,50 @@ function Heatmap() {
 export default function Status() {
   const player = useGame((s) => s.player)!;
   const log = useGame((s) => s.log);
-  const allocate = useGame((s) => s.allocate);
-  const points = unspentPoints(player);
+  const plan = useGame((s) => s.plan);
+  const today = useGame((s) => s.today);
+  const thisWeek = weekStart(today?.date ?? dateKey());
+  const week = player.week?.start === thisWeek ? player.week.statXp : null;
+  const weekTotal = week ? STATS.reduce((n, s) => n + week[s], 0) : 0;
 
   return (
     <div className="space-y-4">
       <License player={player} />
 
-      <SystemWindow
-        title="Stats"
-        right={points > 0 ? <span className="pill animate-pulse bg-gold/15 text-gold ring-1 ring-gold/40">{points} points to spend</span> : null}
-      >
+      <SystemWindow title="Stats" right={<span className="pill bg-glow/10 text-glow ring-1 ring-glow/25">Auto growth</span>}>
         <Radar player={player} />
         <ul className="mt-2 space-y-2">
           {STATS.map((s) => {
             const info = STAT_INFO[s];
-            const prog = player.statXp[s] % STAT_XP_PER_POINT;
+            const share = weekTotal > 0 && week ? Math.round((week[s] / weekTotal) * 100) : 0;
             return (
-              <li key={s} className="flex items-center gap-3 rounded-[6px] bg-raised p-2 pl-3">
-                <span className={info.color}>{info.icon}</span>
-                <span className="w-24">
-                  <span className="block font-display text-sm font-bold tracking-wider text-white">{s}</span>
-                  <span className="block text-xs text-dim">{info.name}</span>
-                </span>
-                <Bar value={prog} max={STAT_XP_PER_POINT} className="flex-1" color="bg-glow/80" />
-                <Counter value={statValue(player, s)} className="w-8 text-right text-lg font-bold text-white" />
-                <button
-                  disabled={points <= 0}
-                  onClick={() => (sfx.allocate(), allocate(s))}
-                  className="grid h-10 w-10 place-items-center rounded-[6px] bg-gold/10 text-xl font-bold text-gold ring-1 ring-gold/50 transition active:scale-90 disabled:invisible"
-                  aria-label={`Add point to ${s}`}
-                >
-                  +
-                </button>
+              <li key={s} className="rounded-[6px] bg-raised p-2 pl-3">
+                <div className="flex items-center gap-3">
+                  <span className={info.color}>{info.icon}</span>
+                  <span className="w-24">
+                    <span className="block font-display text-sm font-bold tracking-wider text-white">{s}</span>
+                    <span className="block text-xs text-dim">{info.name}</span>
+                  </span>
+                  <div className="flex-1">
+                    <div className="h-1.5 overflow-hidden rounded-full bg-white/[0.06]">
+                      <div className="h-full rounded-full transition-[width] duration-700" style={{ width: `${share}%`, background: info.hex }} />
+                    </div>
+                    <div className="mt-1 flex justify-between gap-2 whitespace-nowrap text-[11px] text-dim">
+                      <span>{plan ? `${plan.slots[s]}/day` : ''}</span>
+                      <span>
+                        <span className="num">{share}%</span> this week
+                      </span>
+                    </div>
+                  </div>
+                  <Counter value={statValue(player, s)} className="w-9 text-right text-xl font-bold text-white" />
+                </div>
               </li>
             );
           })}
         </ul>
-        <p className="mt-3 text-sm text-dim">Quests train their stat: the bar fills, then +1. Each level gives 3 points to spend.</p>
+        <p className="mt-3 text-sm text-dim">
+          Every level gives 3 stat points, split by how much XP each stat earned this week. Train what you want to grow; change your weekly plan in System.
+        </p>
       </SystemWindow>
 
       <SystemWindow title="Record">

@@ -1,3 +1,4 @@
+import { WeeklyPlanCard } from '../components/WeeklyPlan';
 import { endDemo, useGuest } from '../lib/demo';
 import { Icon } from '../components/icons';
 import { useEffect, useRef, useState } from 'react';
@@ -13,25 +14,36 @@ import { useGame } from '../store';
 
 function QuestManager() {
   const state = useGame();
-  const { activeQuestIds, setActiveQuests, addCustomQuest, removeCustomQuest } = state;
+  const { activeQuestIds, setActiveQuests, addCustomQuest, removeCustomQuest, toggleExcluded } = state;
+  const planMode = !!state.plan;
+  const excluded = state.excludedQuestIds ?? [];
+  const isOn = (id: string) => (planMode ? !excluded.includes(id) : activeQuestIds.includes(id));
   const [adding, setAdding] = useState(false);
   const [title, setTitle] = useState('');
   const [detail, setDetail] = useState('');
   const [stat, setStat] = useState<Stat>('STR');
   const [tier, setTier] = useState<Tier>('normal');
-  const templates = allTemplates(state);
+  const templates = [...allTemplates(state)].sort((a, b) => STATS.indexOf(a.stat) - STATS.indexOf(b.stat));
 
   const toggle = (id: string) => {
     sfx.tap();
-    setActiveQuests(activeQuestIds.includes(id) ? activeQuestIds.filter((x) => x !== id) : [...activeQuestIds, id]);
+    if (planMode) toggleExcluded(id);
+    else setActiveQuests(activeQuestIds.includes(id) ? activeQuestIds.filter((x) => x !== id) : [...activeQuestIds, id]);
   };
 
   return (
-    <SystemWindow title="Daily Quests" right={<span className="font-display text-xs text-glow2">{activeQuestIds.length} ACTIVE</span>}>
-      <p className="mb-2 text-sm text-dim">Changes apply right away. Quests you already finished today stay counted.</p>
+    <SystemWindow
+      title={planMode ? 'Quest pool' : 'Daily Quests'}
+      right={<span className="font-display text-xs text-glow2">{templates.filter((t) => isOn(t.id)).length} ON</span>}
+    >
+      <p className="mb-2 text-sm text-dim">
+        {planMode
+          ? 'The quests the System rotates through each day, per your plan. Turn off any you can’t do. Your own quests join the rotation too.'
+          : 'Changes apply right away. Quests you already finished today stay counted.'}
+      </p>
       <div className="max-h-[45vh] space-y-1.5 overflow-y-auto pr-1">
         {templates.map((t) => {
-          const on = activeQuestIds.includes(t.id);
+          const on = isOn(t.id);
           return (
             <div key={t.id} className={`chip flex items-center gap-2 py-1.5 ${on ? 'border-glow bg-glow/15' : 'border-edge/60 bg-void/30'}`}>
               <button className="flex flex-1 items-center justify-between gap-2 text-left" onClick={() => toggle(t.id)}>
@@ -207,6 +219,7 @@ export default function Settings() {
           </button>
         </SystemWindow>
       )}
+      <WeeklyPlanCard />
       <QuestManager />
 
       <SystemWindow title="System Settings">

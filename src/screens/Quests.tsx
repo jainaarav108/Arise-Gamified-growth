@@ -10,6 +10,10 @@ import { ONLINE } from '../lib/supabase';
 import { useGuest } from '../lib/demo';
 import { useGuildQuests } from '../lib/useGuildQuests';
 import { useGame } from '../store';
+import { SundayPlanSheet } from '../components/WeeklyPlan';
+import { openTab } from '../components/EventPopup';
+import { useGate } from '../lib/useGate';
+import { needsWeeklyPlan } from '../game/engine';
 
 // ---------- time ----------
 function useCountdown() {
@@ -305,6 +309,9 @@ export default function Quests() {
     <div className="space-y-4">
       <HunterCard ringRef={ringRef} cleared={cleared} />
 
+      <WeekBanner />
+      {(ONLINE || guest) && <GateBanner />}
+
       {/* penalty */}
       <AnimatePresence>
         {penaltyOpen && (
@@ -442,5 +449,56 @@ function GuildQuestList({ mult, sealed, burst }: { mult: number; sealed: boolean
         </ul>
       )}
     </section>
+  );
+}
+
+/** Sunday: plan next week. */
+function WeekBanner() {
+  const due = useGame((s) => needsWeeklyPlan(s));
+  const [open, setOpen] = useState(false);
+  if (!due && !open) return null;
+  return (
+    <>
+      {due && (
+        <button
+          onClick={() => (sfx.tap(), setOpen(true))}
+          className="flex w-full items-center gap-3 rounded-[10px] bg-glow/10 p-3 text-left ring-1 ring-glow/40 transition active:scale-[0.99]"
+        >
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[8px] bg-glow text-void">
+            <Icon name="system" size={20} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block font-display text-sm font-bold text-white">Plan next week</span>
+            <span className="block text-sm text-dim">Choose what to train. Your level-ups follow it.</span>
+          </span>
+          <Icon name="arrow" size={18} className="text-glow" />
+        </button>
+      )}
+      <SundayPlanSheet open={open} onClose={() => setOpen(false)} />
+    </>
+  );
+}
+
+/** A Gate is open in your guild. */
+function GateBanner() {
+  const { view } = useGate();
+  const g = view?.gate;
+  if (!g || (g.status !== 'open' && !view?.claimable)) return null;
+  const left = view!.quests.filter((q) => q.progress < q.target).length;
+  const hours = Math.max(0, Math.round((new Date(g.closes_at).getTime() - Date.now()) / 3_600_000));
+  return (
+    <button
+      onClick={() => (sfx.tab(), openTab('guild'))}
+      className="flex w-full items-center gap-3 rounded-[10px] bg-gold/10 p-3 text-left ring-1 ring-gold/40 transition active:scale-[0.99]"
+    >
+      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[8px] bg-gold text-void">
+        <Icon name="lock" size={20} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-display text-sm font-bold text-white">{view!.claimable ? `${g.title} cleared` : `Gate open: ${g.title}`}</span>
+        <span className="block text-sm text-dim">{view!.claimable ? 'Claim your reward in Guild.' : `${left} of 3 quests to go · closes in ${hours} h`}</span>
+      </span>
+      <Icon name="arrow" size={18} className="text-gold" />
+    </button>
   );
 }

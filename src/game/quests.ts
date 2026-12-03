@@ -22,19 +22,33 @@ export const QUEST_LIBRARY: QuestTemplate[] = [
   q('squats', '50 Squats', 'Full depth, controlled.', 'STR', 'normal', ['body']),
   q('situps', '50 Sit-ups', 'Or a 2-minute plank.', 'STR', 'easy', ['body']),
   q('workout', 'Complete a Workout', '30+ minutes of strength training.', 'STR', 'hard', ['body']),
+  q('lunges', '40 Lunges', '20 per leg.', 'STR', 'normal', ['body']),
+  q('pullups', '20 Pull-ups or Rows', 'Use a bar, a table edge or a band.', 'STR', 'hard', ['body']),
+  q('plank', '3-minute Plank', 'In total, in as many sets as you need.', 'STR', 'easy', ['body']),
   // AGI
   q('steps', 'Walk 8,000 Steps', 'Steps sync arrives in Milestone 3. Tick it yourself for now.', 'AGI', 'normal', ['body', 'health']),
   q('run', 'Run 3 km', 'Any pace. Treadmill counts.', 'AGI', 'hard', ['body']),
   q('stretch', 'Stretch 10 Minutes', 'Mobility or yoga.', 'AGI', 'easy', ['body', 'health']),
+  q('jumprope', 'Jump Rope 5 Minutes', 'Or jumping jacks.', 'AGI', 'normal', ['body']),
+  q('stairs', 'Climb 10 Flights of Stairs', 'Through the day is fine.', 'AGI', 'easy', ['body', 'health']),
+  q('sprints', '6 Sprints', '20 seconds hard, walk back to rest.', 'AGI', 'hard', ['body']),
+  q('cycle', 'Cycle 5 km', 'Outdoor or stationary.', 'AGI', 'normal', ['body', 'health']),
   // VIT
   q('water', 'Drink 2.5 L of Water', 'Track it through the day.', 'VIT', 'easy', ['health']),
   q('sleep', 'Sleep Before 11:30 PM', 'Lights out, phone down.', 'VIT', 'normal', ['health', 'discipline']),
   q('nojunk', 'No Junk Food', 'No sugar drinks, chips or fast food today.', 'VIT', 'normal', ['health', 'discipline']),
   q('cleaneat', 'Eat a Home-cooked Meal', 'Real food, made by you or your family.', 'VIT', 'easy', ['health']),
+  q('veggies', 'Eat 3 Servings of Vegetables', 'Across the day.', 'VIT', 'normal', ['health']),
+  q('sunlight', '15 Minutes of Sunlight', 'Outside, ideally in the morning.', 'VIT', 'easy', ['health']),
+  q('nosugar', 'No Added Sugar', 'No sweets, soft drinks or desserts today.', 'VIT', 'hard', ['health', 'discipline']),
   // INT
   q('read', 'Read 20 Pages', 'Books, not feeds.', 'INT', 'normal', ['mind']),
   q('study', 'Study / Skill Practice 1 Hour', 'Deep work on a skill you are building.', 'INT', 'hard', ['mind', 'focus']),
   q('learn', 'Learn Something New (15 min)', 'Course, lecture, language practice.', 'INT', 'easy', ['mind']),
+  q('write', 'Write 300 Words', 'Notes, a story, a blog post, anything.', 'INT', 'normal', ['mind', 'focus']),
+  q('puzzle', 'Solve a Puzzle', 'Chess, sudoku or a logic puzzle.', 'INT', 'easy', ['mind']),
+  q('summary', 'Summarize What You Learned', 'Five lines on one idea from today.', 'INT', 'easy', ['mind', 'discipline']),
+  q('language', 'Language Practice 20 Minutes', 'Vocabulary, a lesson or a conversation.', 'INT', 'normal', ['mind']),
   // PER
   q('meditate', 'Meditate 10 Minutes', 'Sit still, breathe, observe.', 'PER', 'easy', ['mind', 'focus']),
   q('journal', 'Write a Journal Entry', 'What went well, what to fix.', 'PER', 'easy', ['mind', 'discipline']),
@@ -76,3 +90,29 @@ export function suggestQuests(focus: Focus[], minutes: number): string[] {
   }
   return picked;
 }
+
+/** Guild Gate quests. Targets are per active member; everyone adds what they did with + and −. */
+export interface GateQuestTemplate {
+  id: string;
+  title: string;
+  unit: string;
+  /** target per active guild member */
+  perMember: number;
+  /** how much one tap on + adds */
+  step: number;
+  stat: Stat;
+}
+
+export const GATE_QUESTS: GateQuestTemplate[] = [
+  { id: 'g-walk', title: 'Walk {n} km', unit: 'km', perMember: 5, step: 1, stat: 'AGI' },
+  { id: 'g-run', title: 'Run {n} km', unit: 'km', perMember: 3, step: 1, stat: 'AGI' },
+  { id: 'g-pushups', title: '{n} Push-ups', unit: 'reps', perMember: 50, step: 10, stat: 'STR' },
+  { id: 'g-squats', title: '{n} Squats', unit: 'reps', perMember: 60, step: 10, stat: 'STR' },
+  { id: 'g-plank', title: '{n} Minutes of Plank', unit: 'min', perMember: 4, step: 1, stat: 'STR' },
+  { id: 'g-water', title: 'Drink {n} L of Water', unit: 'L', perMember: 3, step: 1, stat: 'VIT' },
+  { id: 'g-sleep', title: 'Sleep {n} Hours (8 h nights)', unit: 'h', perMember: 8, step: 1, stat: 'VIT' },
+  { id: 'g-read', title: 'Read {n} Pages', unit: 'pages', perMember: 30, step: 5, stat: 'INT' },
+  { id: 'g-study', title: 'Study {n} Minutes', unit: 'min', perMember: 60, step: 10, stat: 'INT' },
+  { id: 'g-meditate', title: 'Meditate {n} Minutes', unit: 'min', perMember: 15, step: 5, stat: 'PER' },
+  { id: 'g-offline', title: '{n} Phone-free Hours', unit: 'h', perMember: 3, step: 1, stat: 'PER' },
+];

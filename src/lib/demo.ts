@@ -64,9 +64,11 @@ export function buildDemoState(now = new Date()): GameState {
       questsCompleted: 341,
       daysCleared,
       penaltiesTaken: 2,
-      // 8 levels gained = 24 points; 21 spent, 3 left to try the stat screen
-      allocated: { STR: 6, AGI: 3, VIT: 4, INT: 5, PER: 3 },
+      // 8 levels gained = 24 points, given out by past training
+      allocated: { STR: 7, AGI: 3, VIT: 5, INT: 6, PER: 3 },
       statXp: { STR: 640, AGI: 180, VIT: 420, INT: 560, PER: 330 },
+      // this week so far: mostly strength and reading
+      week: { start: E.weekStart(today), statXp: { STR: 160, AGI: 0, VIT: 40, INT: 110, PER: 70 } },
       inventory: { shield: 1, potion: 1 },
     },
     log: [

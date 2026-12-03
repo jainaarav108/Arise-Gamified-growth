@@ -18,6 +18,9 @@ function fresh(hardMode = false): GameState {
   return awaken(EMPTY_STATE, { name: 'Jin', focus: ['body'], hardMode, questIds: ['pushups', 'read'] }, day(1));
 }
 
+const ids = (s: GameState) => s.today!.quests.map((q) => q.templateId);
+const questXp = (s: GameState) => s.today!.quests.reduce((n, q) => n + q.xp, 0);
+
 function clearAll(s: GameState) {
   let state = s;
   for (const q of state.today!.quests) state = toggleQuest(state, q.templateId).state;
@@ -47,18 +50,20 @@ describe('daily quests', () => {
     const s = clearAll(fresh());
     expect(s.player!.streak).toBe(1);
     expect(s.today!.clearedBonusGiven).toBe(true);
-    // 35 + 35 quest XP + 40 bonus
-    expect(s.player!.totalXp).toBe(110);
-    expect(unspentPoints(s.player!)).toBe(3);
+    // quest XP + 40 bonus (30 + 5 per quest)
+    expect(s.player!.totalXp).toBe(questXp(fresh()) + 40);
+    // level-up points are given out automatically
+    expect(unspentPoints(s.player!)).toBe(0);
   });
 
   it('undo restores exactly', () => {
     const start = fresh();
+    const [a, b] = ids(start);
     let s = clearAll(start);
-    s = toggleQuest(s, 'read').state;
+    s = toggleQuest(s, b).state;
     expect(s.player!.streak).toBe(0);
-    expect(s.player!.totalXp).toBe(35);
-    s = toggleQuest(s, 'pushups').state;
+    expect(s.player!.totalXp).toBe(start.today!.quests[0].xp);
+    s = toggleQuest(s, a).state;
     expect(s.player!.totalXp).toBe(0);
     expect(s.player!.gold).toBe(0);
   });
@@ -76,16 +81,18 @@ describe('penalty zone', () => {
   it('failing a day breaks the streak and seals the next day', () => {
     let s = clearAll(fresh());
     s = tick(s, day(2)).state;
-    s = toggleQuest(s, 'pushups').state; // only half done
+    const [a] = ids(s);
+    s = toggleQuest(s, a).state; // only half done
     const r = tick(s, day(3));
+    const c = ids(r.state)[0];
     expect(r.events[0]).toMatchObject({ kind: 'penalty', brokenStreak: 1 });
     expect(r.state.player!.streak).toBe(0);
     expect(r.state.today!.penalty).not.toBeNull();
     // sealed: quests can't be completed yet
-    const blocked = toggleQuest(r.state, 'read').state;
-    expect(blocked.today!.quests.find((q) => q.templateId === 'read')!.done).toBe(false);
+    const blocked = toggleQuest(r.state, c).state;
+    expect(blocked.today!.quests.find((q) => q.templateId === c)!.done).toBe(false);
     const freed = clearPenalty(r.state).state;
-    expect(toggleQuest(freed, 'read').state.today!.quests.find((q) => q.templateId === 'read')!.done).toBe(true);
+    expect(toggleQuest(freed, c).state.today!.quests.find((q) => q.templateId === c)!.done).toBe(true);
   });
 
   it('skipping days counts as failed', () => {
@@ -98,8 +105,9 @@ describe('penalty zone', () => {
   it('hard mode takes XP, normal mode does not', () => {
     const normal = tick(clearAll(fresh(false)), day(3)).state;
     const hard = tick(clearAll(fresh(true)), day(3)).state;
-    expect(normal.player!.totalXp).toBe(110);
-    expect(hard.player!.totalXp).toBeLessThan(110);
+    const cleared = questXp(fresh()) + 40;
+    expect(normal.player!.totalXp).toBe(cleared);
+    expect(hard.player!.totalXp).toBeLessThan(cleared);
   });
 
   it('a new day on the same date does nothing', () => {
@@ -138,8 +146,9 @@ describe('shop and items', () => {
     let s = E.buyItem(rich(fresh()), 'potion').state;
     s = E.useItem(s, 'potion').state;
     expect(s.today!.boost).toBe(2);
-    s = toggleQuest(s, 'pushups').state;
-    expect(s.player!.totalXp).toBe(70);
+    const q = s.today!.quests[0];
+    s = toggleQuest(s, q.templateId).state;
+    expect(s.player!.totalXp).toBe(q.xp * 2);
     // a second potion can't stack
     s = E.buyItem(s, 'potion').state;
     expect(E.useItem(s, 'potion').state.player!.inventory!.potion).toBe(1);
@@ -165,9 +174,11 @@ describe('shop and items', () => {
     s = E.buyItem(rich(s), 'pass').state;
     s = E.useItem(s, 'pass').state;
     expect(E.isSealed(s.today)).toBe(false);
-    const before = unspentPoints(s.player!);
+    const sum = (x: GameState) => Object.values(x.player!.allocated).reduce((m, n) => m + n, 0);
+    const before = sum(s);
     s = E.useItem(E.buyItem(s, 'elixir').state, 'elixir').state;
-    expect(unspentPoints(s.player!)).toBe(before + 1);
+    expect(sum(s)).toBe(before + 1);
+    expect(unspentPoints(s.player!)).toBe(0);
   });
 
   it('custom rewards cost gold and count purchases', async () => {
@@ -207,5 +218,147 @@ describe('ids made on the device', () => {
     const s = E.addReward(fresh(), 'Movie night', 300, id);
     expect(s.rewards![0].id).toBe(id);
     expect(E.addReward(s, 'dup', 300, id).rewards).toHaveLength(1);
+  });
+});
+
+describe('training plan and rotating quests', () => {
+  it('keeps the count per stat every day but changes the quests', async () => {
+    const E = await import('./engine.ts');
+    let s = E.awaken(EMPTY_STATE, { name: 'Jin', focus: ['body'], hardMode: false, questIds: [], plan: { STR: 2, INT: 1 } }, day(1));
+    const perStat = (x: GameState) => x.today!.quests.reduce<Record<string, number>>((m, q) => ((m[q.stat] = (m[q.stat] ?? 0) + 1), m), {});
+    expect(perStat(s)).toEqual({ STR: 2, INT: 1 });
+    const seen = new Set(ids(s));
+    for (let d = 2; d <= 4; d++) {
+      s = tick(clearAll(s), day(d)).state;
+      expect(perStat(s)).toEqual({ STR: 2, INT: 1 });
+      ids(s).forEach((id) => seen.add(id));
+    }
+    // over four days the quests are not always the same three
+    expect(seen.size).toBeGreaterThan(3);
+  });
+
+  it('turns an old fixed quest list into a plan with the same count per stat', async () => {
+    const E = await import('./engine.ts');
+    const s = E.awaken(EMPTY_STATE, { name: 'Jin', focus: [], hardMode: false, questIds: ['pushups', 'squats', 'read'] }, day(1));
+    expect(s.plan!.slots).toEqual({ STR: 2, AGI: 0, VIT: 0, INT: 1, PER: 0 });
+  });
+
+  it('the plan for next week starts on Monday, and Sunday asks for it', async () => {
+    const E = await import('./engine.ts');
+    // Jan 4 2026 is a Sunday, Jan 5 a Monday
+    let s = tick(fresh(), day(4)).state;
+    expect(E.needsWeeklyPlan(s)).toBe(true);
+    s = E.setPlan(s, { VIT: 3 }, 'next');
+    expect(E.needsWeeklyPlan(s)).toBe(false);
+    expect(s.plan!.slots.VIT).toBe(0);
+    s = tick(s, day(5)).state;
+    expect(s.plan!.slots).toEqual({ STR: 0, AGI: 0, VIT: 3, INT: 0, PER: 0 });
+    expect(s.today!.quests.every((q) => q.stat === 'VIT')).toBe(true);
+    expect(s.nextPlan).toBeUndefined();
+  });
+
+  it('a plan set now replaces today only while nothing is done', async () => {
+    const E = await import('./engine.ts');
+    const s = E.setPlan(fresh(), { PER: 2 }, 'now');
+    expect(s.today!.quests.map((q) => q.stat)).toEqual(['PER', 'PER']);
+    const started = toggleQuest(fresh(), ids(fresh())[0]).state;
+    expect(ids(E.setPlan(started, { PER: 2 }, 'now'))).toEqual(ids(started));
+  });
+
+  it('excluded quests never rotate in', async () => {
+    const E = await import('./engine.ts');
+    let s = E.awaken(EMPTY_STATE, { name: 'Jin', focus: [], hardMode: false, questIds: [], plan: { AGI: 1 } }, day(1));
+    for (const id of ['run', 'sprints', 'cycle', 'jumprope', 'stairs', 'stretch']) s = E.toggleExcluded(s, id);
+    s = tick(s, day(2)).state;
+    expect(ids(s)).toEqual(['steps']);
+  });
+
+  it('limits a plan to 0-4 per stat and 8 in total', async () => {
+    const E = await import('./engine.ts');
+    const c = E.clampSlots({ STR: 9, AGI: 4, VIT: 4 });
+    expect(c.STR).toBeLessThanOrEqual(4);
+    expect(E.planTotal(c)).toBe(8);
+    expect(E.planTotal(E.clampSlots({}))).toBe(1);
+  });
+});
+
+describe('assessment', () => {
+  it('turns answers into starting stats between 6 and 18', async () => {
+    const E = await import('./engine.ts');
+    const low = E.scoreAssessment({ pushups: 0, run: 0, sleep: 0, energy: 0, reading: 0, math: 0, reactionMs: 900, screen: 0 });
+    const high = E.scoreAssessment({ pushups: 3, run: 3, sleep: 3, energy: 3, reading: 3, math: 3, reactionMs: 200, screen: 3 });
+    expect(Object.values(low).every((v) => v === 6)).toBe(true);
+    expect(Object.values(high).every((v) => v === 18)).toBe(true);
+    const s = E.awaken(
+      EMPTY_STATE,
+      { name: 'Jin', focus: [], hardMode: false, questIds: [], plan: { STR: 1 }, assessment: { pushups: 3, run: 1, sleep: 2, energy: 2, reading: 0, math: 2, reactionMs: 300, screen: 1 } },
+      day(1),
+    );
+    expect(s.player!.baseStats).toEqual({ STR: 18, AGI: 10, VIT: 14, INT: 10, PER: 12 });
+  });
+});
+
+describe('automatic stat growth', () => {
+  it('splits level-up points by the XP each stat earned this week, and a level-down takes them back', async () => {
+    const E = await import('./engine.ts');
+    let s = E.awaken(EMPTY_STATE, { name: 'Jin', focus: [], hardMode: false, questIds: [], plan: { STR: 3 } }, day(1));
+    s = clearAll(s);
+    // all XP this week went to STR, so every level-up point (3 per level) goes to STR
+    const gained = levelInfo(s.player!.totalXp).level - 1;
+    expect(gained).toBeGreaterThan(0);
+    expect(s.player!.allocated).toEqual({ STR: 3 * gained, AGI: 0, VIT: 0, INT: 0, PER: 0 });
+    // undo everything: the level is lost and so are its points
+    for (const q of [...s.today!.quests].reverse()) s = toggleQuest(s, q.templateId).state;
+    expect(s.player!.totalXp).toBe(0);
+    expect(s.player!.allocated).toEqual({ STR: 0, AGI: 0, VIT: 0, INT: 0, PER: 0 });
+  });
+
+  it('mixed training splits the points', async () => {
+    const E = await import('./engine.ts');
+    expect(E.splitPoints(3, { STR: 200, AGI: 100, VIT: 0, INT: 0, PER: 0 })).toEqual({ STR: 2, AGI: 1 });
+    expect(E.splitPoints(3, { STR: 0, AGI: 0, VIT: 0, INT: 0, PER: 0 })).toEqual({ STR: 1, AGI: 1, VIT: 1 });
+  });
+
+  it('older saves get their unspent points given out once', async () => {
+    const E = await import('./engine.ts');
+    const old = fresh();
+    const legacy: GameState = { ...old, player: { ...old.player!, growth: undefined, totalXp: 200, statXp: { STR: 90, AGI: 0, VIT: 0, INT: 30, PER: 0 } } };
+    expect(unspentPoints(legacy.player!)).toBe(6);
+    const m = E.migrate(legacy);
+    expect(m.player!.growth).toBe('auto');
+    expect(unspentPoints(m.player!)).toBe(0);
+    expect(m.player!.allocated.STR).toBeGreaterThan(m.player!.allocated.INT);
+    expect(E.migrate(m)).toBe(m);
+  });
+});
+
+describe('guild gates', () => {
+  it('pays a cleared Gate once', async () => {
+    const E = await import('./engine.ts');
+    const gate = { id: 'gate-1', title: 'Gate of Ash', xp: 120, gold: 60, stats: ['AGI', 'STR'] as ('AGI' | 'STR')[] };
+    let s = E.claimGateReward(fresh(), gate).state;
+    expect(s.player!.totalXp).toBe(120);
+    expect(s.player!.gold).toBe(60);
+    expect(s.player!.statXp.AGI).toBe(60);
+    s = E.claimGateReward(s, gate).state;
+    expect(s.player!.totalXp).toBe(120);
+  });
+});
+
+describe('gate design', () => {
+  it('opens on two days a week and scales targets with active members', async () => {
+    const G = await import('./gates.ts');
+    const [a, b] = G.gateDays('guild-1', '2026-01-05');
+    expect(a).not.toBe(b);
+    let count = 0;
+    for (let i = 0; i < 7; i++) if (G.isGateDay('guild-1', `2026-01-${String(5 + i).padStart(2, '0')}`)) count++;
+    expect(count).toBe(2);
+    const one = G.designGate('guild-1', '2026-01-06', 1, 12);
+    const three = G.designGate('guild-1', '2026-01-06', 3, 12);
+    expect(one.quests).toHaveLength(3);
+    expect(new Set(one.quests.map((q) => q.stat)).size).toBe(3);
+    expect(three.quests[0].target).toBeGreaterThanOrEqual(one.quests[0].target * 3 - one.quests[0].step);
+    expect(three.quests.every((q) => q.target % q.step === 0)).toBe(true);
+    expect(one.rank).toBe('D');
   });
 });

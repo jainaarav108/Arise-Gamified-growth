@@ -254,7 +254,7 @@ window.prepare = async () => {
   await new Promise((r) => (frame.onload = r));
   await waitFor(() => W().__arise && byText('button', 'Try the demo'));
   A().startDemo();
-  await waitFor(() => D().querySelector('[aria-label="Complete 50 Push-ups"]'));
+  await waitFor(() => D().querySelectorAll('button[aria-label^="Complete "]')[0]);
   const shot = $('#shot');
   shot.src = '/video/out/embarko-step2.png?' + Date.now();
   await new Promise((r) => { shot.onload = r; shot.onerror = () => { shot.remove(); r(); }; });
@@ -298,18 +298,18 @@ window.run = async () => {
   await sleep(2700);
   cue('tap');
   await tap(await waitFor(() => byText('button', 'Try the demo')));
-  await waitFor(() => D().querySelector('[aria-label="Complete 50 Push-ups"]'));
+  await waitFor(() => D().querySelectorAll('button[aria-label^="Complete "]')[0]);
   await sleep(1100);
 
   // 4. THE LOOP
   caption('The loop', 'Clear a real-life quest. Earn *XP.*');
   await sleep(1300);
   cue('complete');
-  await tap(D().querySelector('[aria-label="Complete 50 Push-ups"]'));
+  await tap(D().querySelectorAll('button[aria-label^="Complete "]')[0]);
   await sleep(1700);
   caption('The loop', 'Swipe to clear. Watch the XP *fly.*');
   await sleep(900);
-  const read = D().querySelector('[aria-label="Complete Read 20 Pages"]').parentElement;
+  const read = D().querySelectorAll('button[aria-label^="Complete "]')[1].parentElement;
   await drag(read, 230, 380);
   cue('complete');
   await waitFor(dialog, 4000);
