@@ -19,6 +19,9 @@ import Status from './screens/Status';
 import Track from './screens/Track';
 import { useGame } from './store';
 
+// On *.embarko.app the host shows its own badge in the bottom-left corner; lift the dock above it.
+const BADGE = typeof location !== 'undefined' && location.hostname.endsWith('embarko.app') ? 46 : 0;
+
 type Tab = 'quests' | 'status' | 'track' | 'guild' | 'shop' | 'settings';
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'quests', label: 'Quests', icon: 'quests' },
@@ -169,7 +172,7 @@ export default function App() {
         </button>
       </header>
 
-      <main className="flex-1 overflow-y-auto px-4 pt-1" style={{ paddingBottom: 'calc(var(--dock-h) + env(safe-area-inset-bottom) + 20px)' }}>
+      <main className="flex-1 overflow-y-auto px-4 pt-1" style={{ paddingBottom: `calc(var(--dock-h) + env(safe-area-inset-bottom) + ${20 + BADGE}px)` }}>
         {/* the new tab fades in; the old one is removed at once (no exit wait, which could stall) */}
           <motion.div
             key={tab}
@@ -189,7 +192,7 @@ export default function App() {
       {/* floating dock */}
       <nav
         className="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-md px-3"
-        style={{ paddingBottom: 'max(env(safe-area-inset-bottom), 10px)' }}
+        style={{ paddingBottom: `calc(max(env(safe-area-inset-bottom), 10px) + ${BADGE}px)` }}
         aria-label="Main"
       >
         <div className="grid grid-cols-6 items-center rounded-2xl bg-[#0c1119]/90 px-1 shadow-dock ring-1 ring-white/[0.07] backdrop-blur-xl" style={{ height: 'var(--dock-h)' }}>
