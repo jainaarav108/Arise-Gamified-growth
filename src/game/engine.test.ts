@@ -283,18 +283,32 @@ describe('training plan and rotating quests', () => {
 });
 
 describe('assessment', () => {
-  it('turns answers into starting stats between 6 and 18', async () => {
+  it('turns answers into starting stats between 5 and 18', async () => {
     const E = await import('./engine.ts');
     const low = E.scoreAssessment({ pushups: 0, run: 0, sleep: 0, energy: 0, reading: 0, math: 0, reactionMs: 900, screen: 0 });
     const high = E.scoreAssessment({ pushups: 3, run: 3, sleep: 3, energy: 3, reading: 3, math: 3, reactionMs: 200, screen: 3 });
-    expect(Object.values(low).every((v) => v === 6)).toBe(true);
+    expect(Object.values(low).every((v) => v === 5)).toBe(true);
     expect(Object.values(high).every((v) => v === 18)).toBe(true);
     const s = E.awaken(
       EMPTY_STATE,
       { name: 'Jin', focus: [], hardMode: false, questIds: [], plan: { STR: 1 }, assessment: { pushups: 3, run: 1, sleep: 2, energy: 2, reading: 0, math: 2, reactionMs: 300, screen: 1 } },
       day(1),
     );
-    expect(s.player!.baseStats).toEqual({ STR: 18, AGI: 10, VIT: 14, INT: 10, PER: 12 });
+    expect(s.player!.baseStats).toEqual({ STR: 18, AGI: 9, VIT: 14, INT: 9, PER: 12 });
+  });
+
+  it('uses every answer of a domain and the body measurements', async () => {
+    const E = await import('./engine.ts');
+    const base = { pushups: 2, pullups: 0, strengthDays: 1, run: 2, flexibility: 2, cardioDays: 2, sleep: 3, energy: 2, diet: 2, water: 1, reading: 3, math: 3, learning: 3, screen: 1, reactionMs: 380, focusMins: 1 };
+    const fit = E.scoreAssessment({ ...base, heightCm: 175, weightKg: 70, age: 20 });
+    const heavy = E.scoreAssessment({ ...base, heightCm: 175, weightKg: 110, age: 20 });
+    expect(fit.STR).toBe(9); // (2 + 0 + 1) / 3 = 1
+    expect(fit.INT).toBe(18);
+    expect(fit.VIT).toBe(heavy.VIT + 2); // healthy BMI +1, BMI 30+ -1
+    expect(heavy.AGI).toBe(fit.AGI - 1);
+    expect(E.bmi(175, 70)).toBe(22.9);
+    const s = E.awaken(EMPTY_STATE, { name: 'Jin', focus: [], hardMode: false, questIds: [], focusStats: ['STR'], assessment: { ...base, heightCm: 175, weightKg: 70, age: 20 } }, day(1));
+    expect(s.player!.body).toEqual({ heightCm: 175, weightKg: 70, age: 20 });
   });
 });
 
@@ -360,5 +374,44 @@ describe('gate design', () => {
     expect(three.quests[0].target).toBeGreaterThanOrEqual(one.quests[0].target * 3 - one.quests[0].step);
     expect(three.quests.every((q) => q.target % q.step === 0)).toBe(true);
     expect(one.rank).toBe('D');
+  });
+});
+
+describe('focus plans', () => {
+  it('gives each focus stat 2 quests a day and fills the rest from the other stats, which change daily', async () => {
+    const E = await import('./engine.ts');
+    let s = E.awaken(EMPTY_STATE, { name: 'Jin', focus: [], hardMode: false, questIds: [], focusStats: ['STR', 'INT'] }, day(1));
+    expect(s.plan!.focus).toEqual(['STR', 'INT']);
+    const others = new Set<string>();
+    for (let d = 1; d <= 6; d++) {
+      if (d > 1) s = tick(clearAll(s), day(d)).state;
+      const qs = s.today!.quests;
+      expect(qs).toHaveLength(5);
+      expect(qs.filter((q) => q.stat === 'STR')).toHaveLength(2);
+      expect(qs.filter((q) => q.stat === 'INT')).toHaveLength(2);
+      qs.filter((q) => q.stat !== 'STR' && q.stat !== 'INT').forEach((q) => others.add(q.stat));
+    }
+    // over the week the non-focus quest is not always the same stat
+    expect(others.size).toBeGreaterThan(1);
+  });
+
+  it('allows at most 2 focus stats', async () => {
+    const E = await import('./engine.ts');
+    expect(E.cleanFocus(['STR', 'AGI', 'VIT'])).toEqual(['STR', 'AGI']);
+    expect(E.cleanFocus(['STR', 'STR', 'nope'])).toEqual(['STR']);
+    const one = E.focusSlots(['PER'], '2026-01-01');
+    expect(one.PER).toBe(2);
+    expect(E.planTotal(one)).toBe(5);
+  });
+
+  it('next week focus starts on Monday; level-ups favour the focus until stats are trained', async () => {
+    const E = await import('./engine.ts');
+    let s = E.awaken(EMPTY_STATE, { name: 'Jin', focus: [], hardMode: false, questIds: [], focusStats: ['STR'] }, day(4));
+    s = E.setFocus(s, ['VIT', 'AGI'], 'next');
+    expect(s.plan!.focus).toEqual(['STR']);
+    s = tick(s, day(5)).state;
+    expect(s.plan!.focus).toEqual(['VIT', 'AGI']);
+    expect(s.today!.quests.filter((q) => q.stat === 'VIT')).toHaveLength(2);
+    expect(E.growthWeights(s)).toEqual({ STR: 0, AGI: 1, VIT: 1, INT: 0, PER: 0 });
   });
 });

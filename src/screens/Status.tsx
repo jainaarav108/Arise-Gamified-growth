@@ -244,7 +244,7 @@ export default function Status() {
                       <div className="h-full rounded-full transition-[width] duration-700" style={{ width: `${share}%`, background: info.hex }} />
                     </div>
                     <div className="mt-1 flex justify-between gap-2 whitespace-nowrap text-[11px] text-dim">
-                      <span>{plan ? `${plan.slots[s]}/day` : ''}</span>
+                      <span>{plan?.focus?.includes(s) ? <b className="text-glow">Focus</b> : ''}</span>
                       <span>
                         <span className="num">{share}%</span> this week
                       </span>
@@ -257,7 +257,7 @@ export default function Status() {
           })}
         </ul>
         <p className="mt-3 text-sm text-dim">
-          Every level gives 3 stat points, split by how much XP each stat earned this week. Train what you want to grow; change your weekly plan in System.
+          Stats rise on their own when you level up: the System raises the stats you trained most this week. Change your weekly focus in System.
         </p>
       </SystemWindow>
 

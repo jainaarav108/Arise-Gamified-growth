@@ -65,35 +65,55 @@ export interface Player {
   inventory?: Partial<Record<ItemId, number>>;
   guildQuestsDone?: number;
   goldSpent?: number;
-  /** 'auto': level-up points go to the stats trained that week (no manual spending). */
+  /** 'auto': level-ups raise the stats trained that week (the System assigns them). */
   growth?: 'auto';
-  /** XP earned per stat this week (Monday to Sunday); decides where level-up points go. */
+  /** XP earned per stat this week (Monday to Sunday); decides which stats a level-up raises. */
   week?: { start: string; statXp: Record<Stat, number> };
   /** Points given at each level-up, so a level-down can take back exactly those. */
   levelGains?: Record<string, Partial<Record<Stat, number>>>;
+  /** Height, weight and age from the Awakening. */
+  body?: { heightCm?: number; weightKg?: number; age?: number };
   /** Guild Gates whose reward this player has already received. */
   claimedGates?: string[];
 }
 
-/** Answers from the Awakening assessment. Levels run 0 (low) to 3 (high). */
+/** Answers from the Awakening assessment. Answer levels run 0 (low) to 3 (high). */
 export interface Assessment {
+  heightCm?: number;
+  weightKg?: number;
+  age?: number;
+  // STR
   pushups: number;
+  pullups?: number;
+  strengthDays?: number;
+  // AGI
   run: number;
+  flexibility?: number;
+  cardioDays?: number;
+  // VIT
   sleep: number;
   energy: number;
+  diet?: number;
+  water?: number;
+  // INT
   reading: number;
   /** correct answers in the 3-question mental math test */
   math: number;
-  /** average reaction time in the tap test, ms */
-  reactionMs: number;
+  learning?: number;
+  // PER
   /** daily screen time level: 0 = 6h+ … 3 = under 2h */
   screen: number;
+  /** average reaction time in the tap test, ms */
+  reactionMs: number;
+  focusMins?: number;
 }
 
 /** How many quests of each stat the player gets every day, from the Monday `week`. */
 export interface TrainingPlan {
   slots: Record<Stat, number>;
   week: string;
+  /** focus stats (up to 2): 2 quests a day each; the other stats take turns for the rest */
+  focus?: Stat[];
 }
 
 export type ItemId = 'shield' | 'potion' | 'pass' | 'elixir';

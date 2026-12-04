@@ -9,7 +9,7 @@ import { Counter, RANK_HEX, RankBadge, STAT_INFO } from './ui';
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 
-/** Ask the app shell to open a tab (used by "Spend points"). */
+/** Ask the app shell to open a tab (used by "See my stats"). */
 export const openTab = (tab: string) => window.dispatchEvent(new CustomEvent('arise:tab', { detail: tab }));
 
 function Hint({ delay = 1.2 }: { delay?: number }) {
@@ -88,12 +88,7 @@ function LevelUp({ e }: { e: Extract<SystemEvent, { kind: 'levelUp' }> }) {
                 <span className="font-display text-xs font-semibold">{st}</span>
               </motion.span>
             ))}
-            {!e.gains && (
-              <span className="inline-flex items-center gap-2 rounded-full bg-gold/15 px-4 py-2 text-gold ring-1 ring-gold/40">
-                <Icon name="elixir" size={16} />
-                <span className="font-display text-sm font-semibold uppercase tracking-[0.14em]">+{e.points} stat points</span>
-              </span>
-            )}
+
           </div>
         </motion.div>
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1.3 }}>
@@ -342,7 +337,7 @@ function body(e: SystemEvent): ReactNode {
       return <ItemCard icon="shield" title="Streak Shield" big={`${e.streak} days`} color="#5ce1ff" body="Your shield absorbed a failed day. The streak survives and there is no penalty. Don't count on it twice." />;
     case 'itemUsed':
       if (e.item === 'potion') return <ItemCard icon="potion" title="XP Potion" big="×2 XP" color="#ffb547" body="Every quest you complete today gives double XP." />;
-      if (e.item === 'elixir') return <ItemCard icon="elixir" title="Stat Elixir" big="+1 point" color="#ffb547" body="A stat point went to the stat you trained most this week." />;
+      if (e.item === 'elixir') return <ItemCard icon="elixir" title="Stat Elixir" big="+1 stat" color="#ffb547" body="The stat you trained most this week rose by 1." />;
       return null;
     default:
       return null;

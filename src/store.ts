@@ -31,6 +31,7 @@ interface Store extends GameState {
   allocate: (s: Stat) => void;
   setActiveQuests: (ids: string[]) => void;
   setPlan: (slots: Partial<Record<Stat, number>>, when: 'now' | 'next') => void;
+  setFocus: (focus: Stat[], when: 'now' | 'next') => void;
   toggleExcluded: (id: string) => void;
   claimGate: (gate: E.GateReward) => void;
   addCustomQuest: (q: Omit<QuestTemplate, 'id' | 'custom' | 'focus'>) => void;
@@ -160,6 +161,7 @@ export const useGame = create<Store>()(
         allocate: (s) => act(plain((g) => E.allocatePoint(g, s)), 'allocate', { stat: s }),
         setActiveQuests: (ids) => act(plain((g) => E.setActiveQuests(g, ids)), 'setActiveQuests', { ids }),
         setPlan: (slots, when) => act(plain((g) => E.setPlan(g, slots, when)), 'setPlan', { slots, when }),
+        setFocus: (focus, when) => act(plain((g) => E.setFocus(g, focus, when)), 'setFocus', { focus, when }),
         toggleExcluded: (id) => act(plain((g) => E.toggleExcluded(g, id)), 'toggleExcluded', { id }),
         // the server looks the Gate up itself; the local copy is just for an instant result
         claimGate: (gate) => act((g) => E.claimGateReward(g, gate), 'claimGate', { id: gate.id }),

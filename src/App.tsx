@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import EventPopup from './components/EventPopup';
 import { Icon } from './components/icons';
 import { feedback, sfx } from './fx';
-import { levelInfo, nextRank, rankForLevel, unspentPoints } from './game/engine';
+import { levelInfo, nextRank, rankForLevel } from './game/engine';
 import type { SystemEvent } from './game/types';
 import { sendToPenaltyZone, startDemo, useGuest } from './lib/demo';
 import { ONLINE, supabase } from './lib/supabase';
@@ -67,7 +67,7 @@ export default function App() {
     return () => sub.subscription.unsubscribe();
   }, [setUser]);
 
-  // popups can ask for a tab ("Spend points")
+  // popups can ask for a tab ("See my stats")
   useEffect(() => {
     const on = (e: Event) => setTab((e as CustomEvent<Tab>).detail);
     window.addEventListener('arise:tab', on);
@@ -141,7 +141,6 @@ export default function App() {
     );
   }
 
-  const points = unspentPoints(player);
   const status = guest
     ? { text: 'DEMO', cls: 'text-gold bg-gold/10 ring-gold/30', spin: false }
     : !ONLINE
@@ -218,7 +217,6 @@ export default function App() {
                 )}
                 <span className="font-display text-[10px] font-semibold uppercase tracking-[0.14em]">{t.label}</span>
                 {on && !centre && <motion.span layoutId="tabline" className="absolute bottom-1.5 h-[3px] w-5 rounded-full bg-glow" />}
-                {t.id === 'status' && points > 0 && <span className="absolute right-[28%] top-3 h-2 w-2 rounded-full bg-gold ring-2 ring-[#0c1119]" />}
               </button>
             );
           })}

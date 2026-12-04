@@ -52,9 +52,36 @@ const assessmentArg = (v: unknown): Assessment | undefined => {
     if (!Number.isInteger(n) || n < 0 || n > 3) throw new BadRequest('Invalid assessment');
     return n;
   };
+  const opt = (k: string) => (a[k] === undefined || a[k] === null ? undefined : lvl(k));
+  const num = (k: string, lo: number, hi: number) => {
+    if (a[k] === undefined || a[k] === null || a[k] === '') return undefined;
+    const n = Number(a[k]);
+    if (!Number.isFinite(n) || n < lo || n > hi) throw new BadRequest('Invalid assessment');
+    return Math.round(n);
+  };
   const ms = Number(a.reactionMs);
   if (!Number.isFinite(ms) || ms < 100 || ms > 5000) throw new BadRequest('Invalid assessment');
-  return { pushups: lvl('pushups'), run: lvl('run'), sleep: lvl('sleep'), energy: lvl('energy'), reading: lvl('reading'), math: lvl('math'), reactionMs: Math.round(ms), screen: lvl('screen') };
+  return {
+    heightCm: num('heightCm', 100, 250),
+    weightKg: num('weightKg', 25, 300),
+    age: num('age', 10, 100),
+    pushups: lvl('pushups'),
+    pullups: opt('pullups'),
+    strengthDays: opt('strengthDays'),
+    run: lvl('run'),
+    flexibility: opt('flexibility'),
+    cardioDays: opt('cardioDays'),
+    sleep: lvl('sleep'),
+    energy: lvl('energy'),
+    diet: opt('diet'),
+    water: opt('water'),
+    reading: lvl('reading'),
+    math: lvl('math'),
+    learning: opt('learning'),
+    screen: lvl('screen'),
+    reactionMs: Math.round(ms),
+    focusMins: opt('focusMins'),
+  };
 };
 
 function apply(state: GameState, { action, args = {} }: Action): { state: GameState; events: SystemEvent[] } {
@@ -75,6 +102,7 @@ function apply(state: GameState, { action, args = {} }: Action): { state: GameSt
           timezone: typeof args.timezone === 'string' ? args.timezone.slice(0, 64) : 'UTC',
           assessment: assessmentArg(args.assessment),
           plan: args.plan ? slotsArg(args.plan) : undefined,
+          focusStats: E.cleanFocus(args.focusStats),
         }),
       );
     }
@@ -87,6 +115,12 @@ function apply(state: GameState, { action, args = {} }: Action): { state: GameSt
     case 'setPlan':
       if (args.when !== 'now' && args.when !== 'next') throw new BadRequest('Invalid plan time');
       return none(E.setPlan(state, slotsArg(args.slots), args.when));
+    case 'setFocus': {
+      if (args.when !== 'now' && args.when !== 'next') throw new BadRequest('Invalid plan time');
+      const f = E.cleanFocus(args.focus);
+      if (!f.length) throw new BadRequest('Pick 1 or 2 focus stats');
+      return none(E.setFocus(state, f, args.when));
+    }
     case 'toggleExcluded':
       return none(E.toggleExcluded(state, str(args.id, 60)));
     case 'claimGate': {

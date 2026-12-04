@@ -1,31 +1,64 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { FocusPicker } from '../components/FocusPicker';
 import { Icon } from '../components/icons';
-import { PlanEditor } from '../components/PlanEditor';
 import { RankBadge, STAT_INFO, StatTag, SystemWindow } from '../components/ui';
 import { sfx } from '../fx';
-import { EMPTY_STATE, awaken as previewAwaken, defaultPlan, reactionLevel, scoreAssessment } from '../game/engine';
-import { FOCUS_INFO } from '../game/quests';
-import { STATS, type Assessment, type Focus, type Stat } from '../game/types';
+import { EMPTY_STATE, awaken as previewAwaken, bmi, reactionLevel, scoreAssessment } from '../game/engine';
+import { STATS, type Assessment, type Stat } from '../game/types';
 import { useGame } from '../store';
 
-const FOCI: Focus[] = ['body', 'health', 'mind', 'focus', 'discipline'];
-const TIMES = [
-  { m: 15, label: '15 min', sub: 'Light' },
-  { m: 30, label: '30 min', sub: 'Steady' },
-  { m: 60, label: '1 hour', sub: 'Serious' },
-  { m: 120, label: '2+ hours', sub: 'All in' },
-];
+type Q = { key: keyof Assessment; q: string; options: string[] };
 
-/** Self-report questions; each answer is a level from 0 to 3. */
-const QUESTIONS: Record<'pushups' | 'run' | 'sleep' | 'energy' | 'reading' | 'screen', { q: string; options: string[] }> = {
-  pushups: { q: 'How many push-ups can you do in a row?', options: ['0–5', '6–15', '16–30', '31+'] },
-  run: { q: 'How far can you run without stopping?', options: ['Under 1 km', '1–3 km', '3–5 km', '5 km+'] },
-  sleep: { q: 'How many hours do you sleep on most nights?', options: ['Under 5', '5–6', '6–7', '7–9'] },
-  energy: { q: 'How is your energy on most days?', options: ['Tired all day', 'Dips often', 'Mostly fine', 'High all day'] },
-  reading: { q: 'How often do you read or study on your own?', options: ['Rarely', 'Monthly', 'Weekly', 'Daily'] },
-  screen: { q: 'Daily time on social and entertainment apps?', options: ['6 h+', '4–6 h', '2–4 h', 'Under 2 h'] },
-};
+/** Questions per domain; each answer is a level from 0 to 3. */
+const DOMAINS: { stat: Stat; title: string; questions: Q[]; test?: 'math' | 'reaction' }[] = [
+  {
+    stat: 'STR',
+    title: 'Strength',
+    questions: [
+      { key: 'pushups', q: 'How many push-ups can you do in a row?', options: ['0–5', '6–15', '16–30', '31+'] },
+      { key: 'pullups', q: 'How many pull-ups can you do?', options: ['0', '1–3', '4–8', '9+'] },
+      { key: 'strengthDays', q: 'Strength training per week?', options: ['Never', '1 day', '2–3 days', '4+ days'] },
+    ],
+  },
+  {
+    stat: 'AGI',
+    title: 'Agility',
+    questions: [
+      { key: 'run', q: 'How far can you run without stopping?', options: ['Under 1 km', '1–3 km', '3–5 km', '5 km+'] },
+      { key: 'flexibility', q: 'Legs straight, how far down can you reach?', options: ['Above knees', 'Shins', 'Toes', 'Palms on floor'] },
+      { key: 'cardioDays', q: 'Sports or cardio per week?', options: ['Never', '1 day', '2–3 days', '4+ days'] },
+    ],
+  },
+  {
+    stat: 'VIT',
+    title: 'Vitality',
+    questions: [
+      { key: 'sleep', q: 'Hours of sleep on most nights?', options: ['Under 5', '5–6', '6–7', '7–9'] },
+      { key: 'energy', q: 'Your energy on most days?', options: ['Tired all day', 'Dips often', 'Mostly fine', 'High all day'] },
+      { key: 'diet', q: 'How do you usually eat?', options: ['Mostly junk', 'Mixed', 'Mostly home-cooked', 'Clean and planned'] },
+      { key: 'water', q: 'Water per day?', options: ['Under 1 L', '1–2 L', '2–3 L', '3 L+'] },
+    ],
+  },
+  {
+    stat: 'INT',
+    title: 'Intelligence',
+    questions: [
+      { key: 'reading', q: 'How often do you read or study on your own?', options: ['Rarely', 'Monthly', 'Weekly', 'Daily'] },
+      { key: 'learning', q: 'Are you learning a new skill right now?', options: ['No', 'Thinking about it', 'Now and then', 'Yes, regularly'] },
+    ],
+    test: 'math',
+  },
+  {
+    stat: 'PER',
+    title: 'Perception',
+    questions: [
+      { key: 'screen', q: 'Daily time on social and entertainment apps?', options: ['6 h+', '4–6 h', '2–4 h', 'Under 2 h'] },
+      { key: 'focusMins', q: 'How long can you focus before checking your phone?', options: ['Under 5 min', '5–15 min', '15–45 min', '45 min+'] },
+    ],
+    test: 'reaction',
+  },
+];
 
 const MATH_BANK = [
   { q: '17 × 6 = ?', a: '102', options: ['96', '102', '107', '112'] },
@@ -43,7 +76,7 @@ function Typer({ text, onDone }: { text: string; onDone?: () => void }) {
       onDone?.();
       return;
     }
-    const t = setTimeout(() => setN(n + 1), 28);
+    const t = setTimeout(() => setN(n + 1), 26);
     return () => clearTimeout(t);
   }, [n, text, onDone]);
   return (
@@ -54,10 +87,10 @@ function Typer({ text, onDone }: { text: string; onDone?: () => void }) {
   );
 }
 
-function Choice({ q, value, onPick }: { q: { q: string; options: string[] }; value: number | undefined; onPick: (v: number) => void }) {
+function Choice({ q, value, onPick }: { q: Q; value: number | undefined; onPick: (v: number) => void }) {
   return (
     <div>
-      <p className="mb-2 text-lg text-white">{q.q}</p>
+      <p className="mb-2 text-lg leading-snug text-white">{q.q}</p>
       <div className="grid grid-cols-2 gap-2">
         {q.options.map((o, i) => (
           <button
@@ -70,6 +103,26 @@ function Choice({ q, value, onPick }: { q: { q: string; options: string[] }; val
         ))}
       </div>
     </div>
+  );
+}
+
+function NumberField({ label, unit, value, onChange, min, max }: { label: string; unit: string; value: string; onChange: (v: string) => void; min: number; max: number }) {
+  const n = Number(value);
+  const bad = value !== '' && (!Number.isFinite(n) || n < min || n > max);
+  return (
+    <label className="block">
+      <span className="mb-1 block text-sm text-dim">{label}</span>
+      <span className={`flex items-center rounded-[4px] border bg-void pr-3 ${bad ? 'border-danger' : 'border-edge focus-within:border-glow'}`}>
+        <input
+          inputMode="numeric"
+          className="num min-h-[48px] w-full bg-transparent px-3 text-lg text-ink outline-none"
+          value={value}
+          onChange={(e) => onChange(e.target.value.replace(/[^\d.]/g, '').slice(0, 5))}
+          placeholder={`${min}–${max}`}
+        />
+        <span className="text-sm text-dim">{unit}</span>
+      </span>
+    </label>
   );
 }
 
@@ -145,10 +198,18 @@ function ReactionTest({ onDone }: { onDone: (avgMs: number) => void }) {
     else setPhase('idle');
   };
   const label =
-    phase === 'go' ? 'TAP!' : phase === 'wait' ? 'Wait for it…' : phase === 'early' ? 'Too soon. Tap to try again' : times.length ? `${times[times.length - 1]} ms. Tap for the next round` : 'Tap to start';
+    phase === 'go'
+      ? 'TAP!'
+      : phase === 'wait'
+        ? 'Wait for it…'
+        : phase === 'early'
+          ? 'Too soon. Tap to try again'
+          : times.length
+            ? `${times[times.length - 1]} ms. Tap for the next round`
+            : 'Tap to start';
   return (
     <div>
-      <p className="mb-1 font-display text-xs font-semibold uppercase tracking-[0.2em] text-dim">Perception test · round {Math.min(3, times.length + 1)} / 3</p>
+      <p className="mb-1 font-display text-xs font-semibold uppercase tracking-[0.2em] text-dim">Reaction test · round {Math.min(3, times.length + 1)} / 3</p>
       <p className="mb-3 text-base text-ink/80">Tap the panel the moment it lights up.</p>
       <button
         onPointerDown={tap}
@@ -187,41 +248,50 @@ function Awakened({ name }: { name: string }) {
   );
 }
 
-const STEPS = 8;
+// steps: 0 notice · 1 name · 2 body · 3-7 one domain each · 8 results · 9 focus
+const STEPS = 9;
+const bmiLabel = (b: number) => (b < 18.5 ? 'Underweight' : b < 25 ? 'Healthy range' : b < 30 ? 'Overweight' : 'Obese range');
 
 export default function Awakening() {
   const awaken = useGame((s) => s.awaken);
   const [step, setStep] = useState(0);
   const [typed, setTyped] = useState(false);
   const [name, setName] = useState('');
+  const [height, setHeight] = useState('');
+  const [weight, setWeight] = useState('');
+  const [age, setAge] = useState('');
   const [ans, setAns] = useState<Partial<Assessment>>({});
-  const [mindPhase, setMindPhase] = useState<'ask' | 'test'>('ask');
-  const [focusPhase, setFocusPhase] = useState<'ask' | 'test'>('ask');
-  const [focus, setFocus] = useState<Focus[]>([]);
-  const [minutes, setMinutes] = useState(30);
-  const [plan, setPlan] = useState<Record<Stat, number> | null>(null);
+  const [testing, setTesting] = useState(false);
+  const [focus, setFocus] = useState<Stat[]>([]);
   const [hardMode, setHardMode] = useState(false);
   const [done, setDone] = useState(false);
 
-  const next = () => (sfx.tap(), setStep((s) => s + 1));
-  const toggle = <T,>(arr: T[], v: T) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v]);
-  const a = (k: keyof Assessment) => ans[k];
-  const full = ans as Assessment;
-  const base = step >= 5 ? scoreAssessment(full) : null;
+  const next = () => (sfx.tap(), setTesting(false), setStep((s) => s + 1));
+  const h = Number(height);
+  const w = Number(weight);
+  const y = Number(age);
+  const bodyOk = h >= 100 && h <= 250 && w >= 25 && w <= 300 && y >= 10 && y <= 100;
+  const full = { ...ans, heightCm: h || undefined, weightKg: w || undefined, age: y || undefined } as Assessment;
+  const stats = step >= 8 ? scoreAssessment(full) : null;
+  const myBmi = bmi(h, w);
+
+  const domain = step >= 3 && step <= 7 ? DOMAINS[step - 3] : null;
+  const answered = domain ? domain.questions.every((q) => ans[q.key] !== undefined) : false;
+  const testDone = domain?.test === 'math' ? ans.math !== undefined : domain?.test === 'reaction' ? ans.reactionMs !== undefined : true;
 
   const preview = useMemo(() => {
-    if (!plan) return [];
-    return previewAwaken(EMPTY_STATE, { name: name || 'Hunter', focus, hardMode, questIds: [], plan, assessment: full }).today!.quests;
-  }, [plan, name, focus, hardMode, full]);
+    if (!focus.length || step < 9) return [];
+    return previewAwaken(EMPTY_STATE, { name: name || 'Hunter', focus: [], hardMode, questIds: [], focusStats: focus, assessment: full }).today!.quests;
+  }, [focus, step, name, hardMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const finish = () => {
     sfx.levelUp();
     setDone(true);
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    setTimeout(() => awaken({ name, focus, hardMode, questIds: [], assessment: full, plan: plan ?? undefined }), reduce ? 0 : 2600);
+    setTimeout(() => awaken({ name, focus: [], hardMode, questIds: [], assessment: full, focusStats: focus }), reduce ? 0 : 2600);
   };
 
-  const title = step <= 4 ? 'Assessment' : step === 5 ? 'Results' : 'Training';
+  const label = step <= 2 ? 'Registration' : step <= 7 ? 'Assessment' : step === 8 ? 'Results' : 'Focus';
 
   return (
     <div className="safe-top safe-bottom mx-auto flex min-h-full max-w-md flex-col justify-center px-4 py-6">
@@ -229,7 +299,7 @@ export default function Awakening() {
       {step > 0 && (
         <div className="mb-5">
           <div className="mb-2 flex justify-between font-display text-[11px] font-semibold uppercase tracking-[0.2em] text-dim">
-            <span>{title}</span>
+            <span>{label}</span>
             <span className="num">
               {step}/{STEPS}
             </span>
@@ -242,13 +312,7 @@ export default function Awakening() {
         </div>
       )}
       <AnimatePresence mode="wait">
-        <motion.div
-          key={`${step}-${mindPhase}-${a('math') ?? 'x'}-${focusPhase}`}
-          initial={{ opacity: 0, x: 16 }}
-          animate={{ opacity: 1, x: 0 }}
-          exit={{ opacity: 0, x: -16 }}
-          transition={{ duration: 0.22 }}
-        >
+        <motion.div key={`${step}-${testing}`} initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -16 }} transition={{ duration: 0.2 }}>
           {step === 0 && (
             <div className="space-y-6 text-center">
               <h1 className="font-display text-5xl font-bold tracking-[0.3em] text-white" style={{ textShadow: '0 0 40px rgba(92,225,255,.45)' }}>
@@ -257,7 +321,7 @@ export default function Awakening() {
               <SystemWindow title="System Notice" className="scanline overflow-hidden text-left">
                 <p className="min-h-[96px] text-lg leading-snug">
                   <Typer
-                    text="A hidden System has detected potential in you. First it will measure you. Then your real life becomes a game: daily quests, ranks, rewards and penalties."
+                    text="A hidden System has detected potential in you. Before you begin, it will measure your body and mind to set your starting stats."
                     onDone={() => setTyped(true)}
                   />
                 </p>
@@ -273,74 +337,82 @@ export default function Awakening() {
               <p className="mb-3 text-lg">What should the System call you?</p>
               <input className="field font-display tracking-wider" maxLength={20} placeholder="Player name" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
               <button className="btn-solid mt-4 w-full" disabled={!name.trim()} onClick={next}>
-                Begin the assessment
+                Next
               </button>
             </SystemWindow>
           )}
 
           {step === 2 && (
-            <SystemWindow title="Body · STR and AGI">
-              <div className="space-y-5">
-                <Choice q={QUESTIONS.pushups} value={a('pushups')} onPick={(v) => setAns({ ...ans, pushups: v })} />
-                <Choice q={QUESTIONS.run} value={a('run')} onPick={(v) => setAns({ ...ans, run: v })} />
+            <SystemWindow title="Body measurements">
+              <p className="mb-4 text-base text-ink/80">Used to set your Vitality and Agility. Stays on your account only.</p>
+              <div className="space-y-3">
+                <NumberField label="Height" unit="cm" value={height} onChange={setHeight} min={100} max={250} />
+                <NumberField label="Weight" unit="kg" value={weight} onChange={setWeight} min={25} max={300} />
+                <NumberField label="Age" unit="years" value={age} onChange={setAge} min={10} max={100} />
               </div>
-              <button className="btn-solid mt-5 w-full" disabled={a('pushups') === undefined || a('run') === undefined} onClick={next}>
-                Next
+              {myBmi !== null && bodyOk && (
+                <p className="mt-3 text-sm text-dim">
+                  BMI <b className="num text-ink">{myBmi}</b> · {bmiLabel(myBmi)}
+                </p>
+              )}
+              <button className="btn-solid mt-4 w-full" disabled={!bodyOk} onClick={next}>
+                Begin the assessment
               </button>
             </SystemWindow>
           )}
 
-          {step === 3 && (
-            <SystemWindow title="Health · VIT">
+          {domain && !testing && (
+            <SystemWindow title={`${domain.title} · ${domain.stat}`}>
               <div className="space-y-5">
-                <Choice q={QUESTIONS.sleep} value={a('sleep')} onPick={(v) => setAns({ ...ans, sleep: v })} />
-                <Choice q={QUESTIONS.energy} value={a('energy')} onPick={(v) => setAns({ ...ans, energy: v })} />
+                {domain.questions.map((q) => (
+                  <Choice key={q.key} q={q} value={ans[q.key] as number | undefined} onPick={(v) => setAns((a) => ({ ...a, [q.key]: v }))} />
+                ))}
               </div>
-              <button className="btn-solid mt-5 w-full" disabled={a('sleep') === undefined || a('energy') === undefined} onClick={next}>
-                Next
-              </button>
+              {domain.test && !testDone ? (
+                <button className="btn-solid mt-5 w-full" disabled={!answered} onClick={() => (sfx.tap(), setTesting(true))}>
+                  {domain.test === 'math' ? 'Next: a 3-question math test' : 'Next: a reaction test'}
+                </button>
+              ) : (
+                <button className="btn-solid mt-5 w-full" disabled={!answered} onClick={next}>
+                  Next
+                </button>
+              )}
             </SystemWindow>
           )}
-
-          {step === 4 && mindPhase === 'ask' && (
-            <SystemWindow title="Mind · INT">
-              <Choice q={QUESTIONS.reading} value={a('reading')} onPick={(v) => setAns({ ...ans, reading: v })} />
-              <p className="mt-4 text-sm text-dim">Next: three quick mental math questions.</p>
-              <button className="btn-solid mt-3 w-full" disabled={a('reading') === undefined} onClick={() => (sfx.tap(), setMindPhase('test'))}>
-                Start the test
-              </button>
+          {domain && testing && domain.test === 'math' && (
+            <SystemWindow title="Intelligence · INT">
+              <MathTest
+                onDone={(n) => {
+                  setAns((a) => ({ ...a, math: n }));
+                  setTimeout(next, 300);
+                }}
+              />
             </SystemWindow>
           )}
-          {step === 4 && mindPhase === 'test' && a('math') === undefined && (
-            <SystemWindow title="Mind · INT">
-              <MathTest onDone={(n) => setAns({ ...ans, math: n })} />
-            </SystemWindow>
-          )}
-          {step === 4 && a('math') !== undefined && focusPhase === 'ask' && (
-            <SystemWindow title="Focus · PER">
-              <Choice q={QUESTIONS.screen} value={a('screen')} onPick={(v) => setAns({ ...ans, screen: v })} />
-              <p className="mt-4 text-sm text-dim">Last: a reaction test. Three rounds.</p>
-              <button className="btn-solid mt-3 w-full" disabled={a('screen') === undefined} onClick={() => (sfx.tap(), setFocusPhase('test'))}>
-                Start the test
-              </button>
-            </SystemWindow>
-          )}
-          {step === 4 && focusPhase === 'test' && (
-            <SystemWindow title="Focus · PER">
+          {domain && testing && domain.test === 'reaction' && (
+            <SystemWindow title="Perception · PER">
               <ReactionTest
                 onDone={(ms) => {
-                  setAns((prev) => ({ ...prev, reactionMs: ms }));
-                  setTimeout(() => setStep(5), 500);
+                  setAns((a) => ({ ...a, reactionMs: ms }));
+                  setTimeout(next, 500);
                 }}
               />
             </SystemWindow>
           )}
 
-          {step === 5 && base && (
+          {step === 8 && stats && (
             <SystemWindow title="Your starting stats">
               <p className="mb-4 text-base text-ink/80">
-                The System has measured you. Math <b className="num text-white">{full.math}/3</b> · Reaction <b className="num text-white">{full.reactionMs} ms</b>
-                {reactionLevel(full.reactionMs) >= 2 ? ' (sharp)' : ''}.
+                Measured from your answers and tests. Math <b className="num text-white">{full.math}/3</b> · Reaction{' '}
+                <b className="num text-white">{full.reactionMs} ms</b>
+                {reactionLevel(full.reactionMs) >= 2 ? ' (sharp)' : ''}
+                {myBmi !== null && (
+                  <>
+                    {' '}
+                    · BMI <b className="num text-white">{myBmi}</b>
+                  </>
+                )}
+                .
               </p>
               <ul className="space-y-2.5">
                 {STATS.map((s, i) => (
@@ -352,100 +424,56 @@ export default function Awakening() {
                         className="h-full rounded-full"
                         style={{ background: STAT_INFO[s].hex }}
                         initial={{ width: 0 }}
-                        animate={{ width: `${(base[s] / 20) * 100}%` }}
+                        animate={{ width: `${(stats[s] / 20) * 100}%` }}
                         transition={{ delay: 0.15 + i * 0.12, duration: 0.7 }}
                       />
                     </div>
                     <motion.span className="num w-7 text-right text-lg font-bold text-white" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.3 + i * 0.12 }}>
-                      {base[s]}
+                      {stats[s]}
                     </motion.span>
                   </li>
                 ))}
               </ul>
-              <p className="mt-4 text-sm text-dim">From here, your stats grow with the training you choose each week.</p>
+              <p className="mt-4 text-sm text-dim">From now on your stats grow by themselves, in the areas you train most.</p>
               <button className="btn-solid mt-4 w-full" onClick={next}>
-                Choose my training
+                Choose this week's focus
               </button>
             </SystemWindow>
           )}
 
-          {step === 6 && (
-            <SystemWindow title="What do you want to train?">
-              <p className="mb-3 text-lg">Pick the areas you want to level up.</p>
-              <div className="space-y-2">
-                {FOCI.map((f) => {
-                  const on = focus.includes(f);
-                  return (
-                    <button
-                      key={f}
-                      className={`chip flex w-full items-center justify-between ${on ? 'border-glow bg-glow/10' : 'border-edge bg-raised'}`}
-                      onClick={() => (sfx.tap(), setFocus(toggle(focus, f)))}
-                    >
-                      <span>
-                        <span className="block font-display text-sm font-bold tracking-wider text-white">{FOCUS_INFO[f].label}</span>
-                        <span className="text-sm text-dim">{FOCUS_INFO[f].blurb}</span>
-                      </span>
-                      <StatTag stat={FOCUS_INFO[f].stat} />
-                    </button>
-                  );
-                })}
-              </div>
-              <p className="mb-2 mt-5 text-lg">Time you can give each day</p>
-              <div className="grid grid-cols-2 gap-2">
-                {TIMES.map((t) => (
-                  <button key={t.m} className={`chip text-center ${minutes === t.m ? 'border-glow bg-glow/10' : 'border-edge bg-raised'}`} onClick={() => (sfx.tap(), setMinutes(t.m))}>
-                    <span className="block font-display text-base font-bold text-white">{t.label}</span>
-                    <span className="text-sm text-dim">{t.sub}</span>
-                  </button>
-                ))}
-              </div>
-              <button className="btn-solid mt-4 w-full" disabled={!focus.length} onClick={() => (setPlan(defaultPlan(focus, minutes)), next())}>
-                Build my plan
+          {step === 9 && (
+            <SystemWindow title="This week's focus">
+              <p className="mb-3 text-base text-ink/80">Which stats do you want to boost this week? Pick up to 2. Every Sunday you can choose again.</p>
+              <FocusPicker value={focus} onChange={setFocus} />
+              {preview.length > 0 && (
+                <>
+                  <p className="mb-2 mt-5 text-lg">Your first Daily Quest</p>
+                  <ul className="space-y-1.5">
+                    {preview.map((q) => (
+                      <li key={q.templateId} className="flex items-center justify-between gap-2 rounded-[6px] bg-raised px-3 py-2">
+                        <span className="text-base text-white">{q.title}</span>
+                        <span className="flex shrink-0 items-center gap-2">
+                          <StatTag stat={q.stat} />
+                          <span className="num text-xs text-gold">+{q.xp}</span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              <button
+                onClick={() => (sfx.tap(), setHardMode(!hardMode))}
+                className={`mt-4 flex w-full items-center gap-3 rounded-[8px] p-3 text-left ring-1 ${hardMode ? 'bg-danger/10 ring-danger/50' : 'bg-raised ring-white/[0.06]'}`}
+              >
+                <span className={`grid h-6 w-6 place-items-center rounded-full ring-1 ${hardMode ? 'bg-danger text-white ring-danger' : 'text-transparent ring-white/20'}`}>
+                  <Icon name="check" size={14} strokeWidth={2.5} />
+                </span>
+                <span>
+                  <span className={`block font-display text-sm font-bold ${hardMode ? 'text-danger' : 'text-white'}`}>Hard Mode</span>
+                  <span className="block text-sm text-dim">A missed day also costs XP, and you can level down.</span>
+                </span>
               </button>
-            </SystemWindow>
-          )}
-
-          {step === 7 && plan && (
-            <SystemWindow title="Your weekly training plan">
-              <p className="mb-3 text-base text-ink/80">
-                How many quests of each stat you get every day. The quests change daily; the numbers stay the same. Every Sunday you can change them for the next week.
-              </p>
-              <PlanEditor slots={plan} onChange={setPlan} />
-              <button className="btn-solid mt-4 w-full" onClick={next}>
-                Next
-              </button>
-            </SystemWindow>
-          )}
-
-          {step === 8 && (
-            <SystemWindow title="Final step">
-              <p className="mb-2 text-lg">Difficulty</p>
-              <div className="grid grid-cols-2 gap-2">
-                <button className={`chip ${!hardMode ? 'border-glow bg-glow/10' : 'border-edge bg-raised'}`} onClick={() => (sfx.tap(), setHardMode(false))}>
-                  <span className="block font-display text-sm font-bold text-white">NORMAL</span>
-                  <span className="text-sm text-dim">Fail a day: streak resets + penalty quest</span>
-                </button>
-                <button className={`chip ${hardMode ? 'border-danger bg-danger/10' : 'border-edge bg-raised'}`} onClick={() => (sfx.tap(), setHardMode(true))}>
-                  <span className="block font-display text-sm font-bold text-danger">HARD MODE</span>
-                  <span className="text-sm text-dim">Also lose XP. You can level down.</span>
-                </button>
-              </div>
-              <p className="mb-2 mt-5 text-lg">Your first Daily Quest</p>
-              <ul className="space-y-1.5">
-                {preview.map((q) => (
-                  <li key={q.templateId} className="flex items-center justify-between gap-2 rounded-[6px] bg-raised px-3 py-2">
-                    <span className="text-base text-white">{q.title}</span>
-                    <span className="flex shrink-0 items-center gap-2">
-                      <StatTag stat={q.stat} />
-                      <span className="num text-xs text-gold">+{q.xp}</span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <p className="mt-3 flex items-center gap-1.5 text-sm text-dim">
-                <Icon name="sync" size={14} /> Tomorrow brings different quests with the same mix.
-              </p>
-              <button className="btn-solid mt-4 w-full" onClick={finish}>
+              <button className="btn-solid mt-4 w-full" disabled={!focus.length} onClick={finish}>
                 Arise
               </button>
             </SystemWindow>

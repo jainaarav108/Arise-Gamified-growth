@@ -469,7 +469,7 @@ function WeekBanner() {
           </span>
           <span className="min-w-0 flex-1">
             <span className="block font-display text-sm font-bold text-white">Plan next week</span>
-            <span className="block text-sm text-dim">Choose what to train. Your level-ups follow it.</span>
+            <span className="block text-sm text-dim">Pick up to 2 stats to boost next week.</span>
           </span>
           <Icon name="arrow" size={18} className="text-glow" />
         </button>

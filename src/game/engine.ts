@@ -162,6 +162,11 @@ export function growthWeights(state: GameState): Record<Stat, number> {
   const p = state.player!;
   const wk = p.week && p.week.start === currentWeek(state) ? p.week.statXp : null;
   if (wk && STATS.some((s) => wk[s] > 0)) return wk;
+  if (state.plan?.focus?.length) {
+    const w = ZERO();
+    for (const st of state.plan.focus) w[st] = 1;
+    return w;
+  }
   if (state.plan && STATS.some((s) => state.plan!.slots[s] > 0)) return state.plan.slots;
   return p.statXp;
 }
@@ -205,17 +210,41 @@ function shrinkLevels(player: Player, to: number, from: number): Player {
 /** Reaction test -> 0..3 (a quick tap is around 250 ms). */
 export const reactionLevel = (ms: number) => (ms < 270 ? 3 : ms < 330 ? 2 : ms < 420 ? 1 : 0);
 
-/** Starting stats from the Awakening assessment: every stat lands between 6 and 18. */
+/** Body mass index from height (cm) and weight (kg), or null if either is missing. */
+export function bmi(heightCm?: number, weightKg?: number): number | null {
+  if (!heightCm || !weightKg) return null;
+  const m = heightCm / 100;
+  return Math.round((weightKg / (m * m)) * 10) / 10;
+}
+
+/**
+ * Starting stats from the Awakening assessment. Each stat averages its answers (0-3 each)
+ * and lands between 5 and 18; body mass index nudges VIT and AGI.
+ */
 export function scoreAssessment(a: Assessment): Record<Stat, number> {
-  const c = (x: unknown) => Math.max(0, Math.min(3, Math.round(Number(x) || 0)));
-  const v = (lvl: number) => Math.round(6 + lvl * 4);
-  return {
-    STR: v(c(a.pushups)),
-    AGI: v(c(a.run)),
-    VIT: v((c(a.sleep) + c(a.energy)) / 2),
-    INT: v((c(a.reading) + c(a.math)) / 2),
-    PER: v((c(a.screen) + reactionLevel(Number(a.reactionMs) || 999)) / 2),
+  const lv = (x: unknown) => (x === undefined || x === null || x === '' ? null : Math.max(0, Math.min(3, Math.round(Number(x) || 0))));
+  const avg = (xs: (number | null)[]) => {
+    const v = xs.filter((x): x is number => x !== null);
+    return v.length ? v.reduce((n, x) => n + x, 0) / v.length : 0;
   };
+  const val = (lvl: number) => Math.round(5 + (lvl / 3) * 13);
+  const out: Record<Stat, number> = {
+    STR: val(avg([lv(a.pushups), lv(a.pullups), lv(a.strengthDays)])),
+    AGI: val(avg([lv(a.run), lv(a.flexibility), lv(a.cardioDays)])),
+    VIT: val(avg([lv(a.sleep), lv(a.energy), lv(a.diet), lv(a.water)])),
+    INT: val(avg([lv(a.reading), lv(a.math), lv(a.learning)])),
+    PER: val(avg([lv(a.screen), reactionLevel(Number(a.reactionMs) || 999), lv(a.focusMins)])),
+  };
+  const b = bmi(a.heightCm, a.weightKg);
+  if (b !== null) {
+    if (b >= 18.5 && b < 25) out.VIT += 1;
+    else if (b >= 30 || b < 17) {
+      out.VIT -= 1;
+      out.AGI -= 1;
+    }
+  }
+  for (const st of STATS) out[st] = Math.max(5, Math.min(20, out[st]));
+  return out;
 }
 
 // ---------- training plan ----------
@@ -233,6 +262,53 @@ export function clampSlots(slots: Partial<Record<Stat, number>>): Record<Stat, n
   }
   if (planTotal(out) === 0) out.STR = 1;
   return out;
+}
+
+export const DAILY_QUESTS = 5;
+export const FOCUS_SLOTS = 2;
+export const MAX_FOCUS = 2;
+
+/** Up to 2 distinct stats. */
+export function cleanFocus(focus: unknown): Stat[] {
+  if (!Array.isArray(focus)) return [];
+  return [...new Set(focus)].filter((x): x is Stat => STATS.includes(x as Stat)).slice(0, MAX_FOCUS);
+}
+
+/**
+ * A day's quest mix for a focus plan: each focus stat gets 2 quests, and the rest of the 5
+ * come from the other stats, which take turns day by day.
+ */
+export function focusSlots(focus: Stat[], date: string): Record<Stat, number> {
+  const f = cleanFocus(focus);
+  const slots = ZERO();
+  for (const st of f) slots[st] = FOCUS_SLOTS;
+  const others = STATS.filter((st) => !f.includes(st)).sort((a, b) => stableHash(date + a) - stableHash(date + b));
+  for (let i = 0, left = DAILY_QUESTS - planTotal(slots); left > 0 && others.length; i++, left--) slots[others[i % others.length]]++;
+  return slots;
+}
+
+/** The quest mix for a given day under a plan (focus plans vary the other stats day to day). */
+export function slotsFor(plan: TrainingPlan, date: string): Record<Stat, number> {
+  return plan.focus?.length ? focusSlots(plan.focus, date) : plan.slots;
+}
+
+/**
+ * Choose this week's (or next week's) focus stats. 'now' rebuilds today's list if no quest is done
+ * yet; 'next' starts next Monday.
+ */
+export function setFocus(state: GameState, focus: Stat[], when: 'now' | 'next', now = new Date()): GameState {
+  if (!state.player) return state;
+  const f = cleanFocus(focus);
+  if (!f.length) return state;
+  const date = state.today?.date ?? dateKey(now, state.player.timezone);
+  if (when === 'next') {
+    const wk = addDays(weekStart(date), 7);
+    return { ...state, nextPlan: { focus: f, slots: focusSlots(f, wk), week: wk } };
+  }
+  let s: GameState = { ...state, plan: { focus: f, slots: focusSlots(f, date), week: weekStart(date) } };
+  const t = s.today;
+  if (t && !t.quests.some((q) => q.done) && !t.clearedBonusGiven) s = { ...s, today: { ...t, quests: rotateQuests(s, t.date, focusSlots(f, t.date)) } };
+  return s;
 }
 
 /** A first plan from the chosen focus areas and daily time: 3-6 quests, spread over the focus stats. */
@@ -290,7 +366,7 @@ function rollPlan(state: GameState, date: string): GameState {
   const wk = weekStart(date);
   if (state.nextPlan && state.nextPlan.week <= wk) {
     const { nextPlan, ...rest } = state;
-    return { ...rest, plan: { slots: nextPlan.slots, week: wk } };
+    return { ...rest, plan: { ...nextPlan, week: wk } };
   }
   if (state.plan && state.plan.week !== wk) return { ...state, plan: { ...state.plan, week: wk } };
   return state;
@@ -364,7 +440,7 @@ function pickPenalty(date: string): DailyQuest {
 function buildToday(state: GameState, date: string, penalty: boolean): Today {
   const map = new Map(allTemplates(state).map((t) => [t.id, t]));
   const quests = state.plan
-    ? rotateQuests(state, date, state.plan.slots)
+    ? rotateQuests(state, date, slotsFor(state.plan, date))
     : state.activeQuestIds.map((id) => map.get(id)).filter(Boolean).map((t) => toDaily(t!));
   return { date, quests, penalty: penalty ? pickPenalty(date) : null, clearedBonusGiven: false, awarded: {}, bonus: null };
 }
@@ -418,6 +494,8 @@ export interface AwakenInput {
   assessment?: Assessment;
   /** quests per stat per day */
   plan?: Partial<Record<Stat, number>>;
+  /** this week's focus stats (up to 2): 2 quests a day each, other stats rotate in */
+  focusStats?: Stat[];
 }
 
 export function awaken(state: GameState, input: AwakenInput, now = new Date()): GameState {
@@ -448,12 +526,16 @@ export function awaken(state: GameState, input: AwakenInput, now = new Date()): 
     daysCleared: 0,
     penaltiesTaken: 0,
     growth: 'auto',
+    ...(input.assessment?.heightCm || input.assessment?.weightKg || input.assessment?.age
+      ? { body: { heightCm: input.assessment.heightCm, weightKg: input.assessment.weightKg, age: input.assessment.age } }
+      : {}),
   };
   const date = dateKey(now, input.timezone);
   const { nextPlan: _old, ...prev } = state;
   const base0: GameState = { ...prev, player, activeQuestIds: input.questIds, history: {}, log: [], today: null };
-  const slots = input.plan ? clampSlots(input.plan) : slotsFromQuests(base0, input.questIds);
-  const plan: TrainingPlan | undefined = planTotal(slots) > 0 ? { slots, week: weekStart(date) } : undefined;
+  const focus = cleanFocus(input.focusStats);
+  const slots = focus.length ? focusSlots(focus, date) : input.plan ? clampSlots(input.plan) : slotsFromQuests(base0, input.questIds);
+  const plan: TrainingPlan | undefined = planTotal(slots) > 0 ? { slots, week: weekStart(date), ...(focus.length ? { focus } : {}) } : undefined;
   const next: GameState = { ...base0, plan };
   return { ...next, today: buildToday(next, date, false) };
 }
@@ -632,7 +714,7 @@ export const ITEMS: Record<ItemId, { name: string; icon: string; cost: number; d
   shield: { name: 'Streak Shield', icon: '🛡', cost: 300, desc: 'Absorbs one failed day automatically. Your streak survives and no penalty is given.' },
   potion: { name: 'XP Potion', icon: '⚗', cost: 200, desc: 'Doubles XP from every quest you complete today.' },
   pass: { name: 'Penalty Pass', icon: '🎫', cost: 250, desc: 'Escape the Penalty Zone instantly and unseal your quests.' },
-  elixir: { name: 'Stat Elixir', icon: '✧', cost: 400, desc: 'Grants +1 stat point to spend.' },
+  elixir: { name: 'Stat Elixir', icon: '✧', cost: 400, desc: 'Raises the stat you trained most this week by 1.' },
 };
 export const ITEM_IDS = Object.keys(ITEMS) as ItemId[];
 

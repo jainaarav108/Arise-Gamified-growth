@@ -26,7 +26,8 @@ export function buildDemoState(now = new Date()): GameState {
       name: 'Hunter',
       focus: ['body', 'mind', 'discipline'],
       hardMode: false,
-      questIds: ['pushups', 'read', 'water', 'meditate', 'nophone'],
+      questIds: [],
+      focusStats: ['STR', 'INT'],
       timezone: E.deviceTimezone(),
     },
     now,
@@ -64,7 +65,7 @@ export function buildDemoState(now = new Date()): GameState {
       questsCompleted: 341,
       daysCleared,
       penaltiesTaken: 2,
-      // 8 levels gained = 24 points, given out by past training
+      // stats already raised by 8 level-ups of past training
       allocated: { STR: 7, AGI: 3, VIT: 5, INT: 6, PER: 3 },
       statXp: { STR: 640, AGI: 180, VIT: 420, INT: 560, PER: 330 },
       // this week so far: mostly strength and reading
