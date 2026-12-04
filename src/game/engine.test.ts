@@ -415,3 +415,38 @@ describe('focus plans', () => {
     expect(E.growthWeights(s)).toEqual({ STR: 0, AGI: 1, VIT: 1, INT: 0, PER: 0 });
   });
 });
+
+describe('track', () => {
+  it('logs personal records and finds the best', async () => {
+    const T = await import('./track.ts');
+    let s = fresh();
+    s = T.logRecord(s, 'pushups', 25, '2026-01-01');
+    s = T.logRecord(s, 'pushups', 32, '2026-01-08');
+    s = T.logRecord(s, 'pushups', 30, '2026-01-15');
+    expect(T.bestRecord(s, 'pushups')).toEqual({ value: 32, date: '2026-01-08' });
+    expect(T.logRecord(s, 'pushups', -3, '2026-01-16')).toBe(s);
+    expect(T.logRecord(s, 'nope', 3, '2026-01-16')).toBe(s);
+    s = T.addCustomRecord(s, 'Burpees in 1 min', 'reps', 'rec-abc1');
+    s = T.logRecord(s, 'rec-abc1', 18, '2026-01-16');
+    expect(T.bestRecord(s, 'rec-abc1')!.value).toBe(18);
+  });
+
+  it('logs gym sessions, custom exercises and a per-day chart series', async () => {
+    const T = await import('./track.ts');
+    let s = fresh();
+    s = T.logGym(s, 'bench', { weight: 60, reps: 8, sets: 3 }, '2026-01-01');
+    s = T.logGym(s, 'bench', { weight: 65, reps: 5, sets: 3 }, '2026-01-01');
+    s = T.logGym(s, 'bench', { weight: 62.5, reps: 8, sets: 4 }, '2026-01-05');
+    expect(T.gymSeries(s.gym!.logs.bench)).toEqual([
+      { date: '2026-01-01', value: 65 },
+      { date: '2026-01-05', value: 62.5 },
+    ]);
+    expect(T.logGym(s, 'bench', { weight: 60, reps: 0, sets: 3 }, '2026-01-06')).toBe(s);
+    s = T.addGymExercise(s, 'Cable Crossover', 'Chest', 'gym-abc1');
+    expect(T.addGymExercise(s, 'cable crossover', 'Chest', 'gym-xyz1')).toBe(s);
+    s = T.logGym(s, 'gym-abc1', { weight: 20, reps: 12, sets: 3 }, '2026-01-06');
+    expect(s.gym!.logs['gym-abc1']).toHaveLength(1);
+    s = T.removeGymEntry(s, 'bench', 0);
+    expect(s.gym!.logs.bench).toHaveLength(2);
+  });
+});

@@ -163,6 +163,36 @@ export interface GameState {
   nextPlan?: TrainingPlan;
   /** Quests the player turned off; they never get rotated in. */
   excludedQuestIds?: string[];
+  /** Personal records: every value logged, oldest first. */
+  records?: Record<string, RecordEntry[]>;
+  /** Records the player added to track. */
+  customRecords?: RecordDef[];
+  /** Gym log: own exercises and every session logged per exercise. */
+  gym?: { custom: GymExercise[]; logs: Record<string, GymEntry[]> };
+}
+
+export interface RecordDef {
+  id: string;
+  name: string;
+  unit: string;
+  custom?: boolean;
+}
+export interface RecordEntry {
+  value: number;
+  date: string;
+}
+export interface GymExercise {
+  id: string;
+  name: string;
+  group: string;
+  custom?: boolean;
+}
+export interface GymEntry {
+  date: string;
+  /** kg; 0 for bodyweight */
+  weight: number;
+  reps: number;
+  sets: number;
 }
 
 /** Things the UI should celebrate after an action. */

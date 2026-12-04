@@ -16,14 +16,15 @@ import Settings from './screens/Settings';
 import Shop from './screens/Shop';
 import './music';
 import Status from './screens/Status';
+import Track from './screens/Track';
 import { useGame } from './store';
 
-type Tab = 'quests' | 'status' | 'guild' | 'shop' | 'settings';
-// Quests sits in the centre of the dock
+type Tab = 'quests' | 'status' | 'track' | 'guild' | 'shop' | 'settings';
 const TABS: { id: Tab; label: string; icon: string }[] = [
-  { id: 'status', label: 'Status', icon: 'status' },
-  { id: 'guild', label: 'Guild', icon: 'guild' },
   { id: 'quests', label: 'Quests', icon: 'quests' },
+  { id: 'status', label: 'Status', icon: 'status' },
+  { id: 'track', label: 'Track', icon: 'track' },
+  { id: 'guild', label: 'Guild', icon: 'guild' },
   { id: 'shop', label: 'Shop', icon: 'shop' },
   { id: 'settings', label: 'System', icon: 'system' },
 ];
@@ -176,6 +177,7 @@ export default function App() {
           >
             {tab === 'quests' && <Quests />}
             {tab === 'status' && <Status />}
+            {tab === 'track' && <Track />}
             {tab === 'guild' && <Guild />}
             {tab === 'shop' && <Shop />}
             {tab === 'settings' && <Settings />}
@@ -189,10 +191,9 @@ export default function App() {
         style={{ paddingBottom: 'max(env(safe-area-inset-bottom), 10px)' }}
         aria-label="Main"
       >
-        <div className="grid grid-cols-5 items-end rounded-2xl bg-[#0c1119]/90 px-1 shadow-dock ring-1 ring-white/[0.07] backdrop-blur-xl" style={{ height: 'var(--dock-h)' }}>
+        <div className="grid grid-cols-6 items-center rounded-2xl bg-[#0c1119]/90 px-1 shadow-dock ring-1 ring-white/[0.07] backdrop-blur-xl" style={{ height: 'var(--dock-h)' }}>
           {TABS.map((t) => {
             const on = tab === t.id;
-            const centre = t.id === 'quests';
             return (
               <button
                 key={t.id}
@@ -203,20 +204,11 @@ export default function App() {
                 aria-current={on ? 'page' : undefined}
                 className={`relative flex h-full flex-col items-center justify-center gap-1 transition-colors active:scale-95 ${on ? 'text-glow' : 'text-dim hover:text-ink'}`}
               >
-                {centre ? (
-                  <span
-                    className={`-mt-7 grid h-14 w-14 place-items-center rounded-2xl transition-[background-color,box-shadow] ${
-                      on ? 'bg-glow text-void shadow-[0_10px_30px_-6px_rgba(92,225,255,.7)]' : 'bg-raised text-ink ring-1 ring-white/10'
-                    }`}
-                    style={{ clipPath: 'polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%)' }}
-                  >
-                    <Icon name={t.icon} size={26} />
-                  </span>
-                ) : (
+                <span className={`grid h-9 w-12 place-items-center rounded-[10px] transition-colors ${on ? 'bg-glow/15' : ''}`}>
                   <Icon name={t.icon} size={22} />
-                )}
-                <span className="font-display text-[10px] font-semibold uppercase tracking-[0.14em]">{t.label}</span>
-                {on && !centre && <motion.span layoutId="tabline" className="absolute bottom-1.5 h-[3px] w-5 rounded-full bg-glow" />}
+                </span>
+                <span className="font-display text-[9.5px] font-semibold uppercase tracking-[0.1em]">{t.label}</span>
+                {on && <motion.span layoutId="tabline" className="absolute bottom-1 h-[3px] w-5 rounded-full bg-glow" />}
               </button>
             );
           })}

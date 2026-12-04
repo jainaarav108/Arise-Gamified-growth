@@ -37,6 +37,13 @@ const P: Record<string, JSX.Element> = {
       <circle cx="18" cy="18" r="2" />
     </>
   ),
+  track: (
+    <>
+      <path d="M4 20V4M4 20h16" />
+      <path d="M7 15l4-4 3 3 5-6" />
+      <circle cx="19" cy="8" r="1.2" />
+    </>
+  ),
   // stats
   STR: (
     <>

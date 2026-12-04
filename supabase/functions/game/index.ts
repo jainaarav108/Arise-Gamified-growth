@@ -4,6 +4,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import * as E from '../_shared/game/engine.ts';
 import * as G from '../_shared/game/gates.ts';
+import * as T from '../_shared/game/track.ts';
 import { STATS, type Assessment, type GameState, type GuildQuest, type ItemId, type Stat, type SystemEvent, type Tier } from '../_shared/game/types.ts';
 import { Conflict, loadState, saveState } from '../_shared/persist.ts';
 
@@ -32,6 +33,8 @@ const ids = (v: unknown): string[] => {
 };
 
 type Action = { action: string; args?: Record<string, unknown> };
+
+const today = (state: GameState) => state.today?.date ?? E.dateKey(new Date(), state.player?.timezone);
 
 const slotsArg = (v: unknown): Partial<Record<Stat, number>> => {
   if (!v || typeof v !== 'object') throw new BadRequest('Invalid plan');
@@ -120,6 +123,22 @@ function apply(state: GameState, { action, args = {} }: Action): { state: GameSt
       const f = E.cleanFocus(args.focus);
       if (!f.length) throw new BadRequest('Pick 1 or 2 focus stats');
       return none(E.setFocus(state, f, args.when));
+    }
+    case 'logRecord':
+      return none(T.logRecord(state, str(args.id, 60), Number(args.value), today(state)));
+    case 'removeRecordEntry':
+      return none(T.removeRecordEntry(state, str(args.id, 60), Number(args.index)));
+    case 'addCustomRecord': {
+      const id = E.validId(args.id, 'rec') ? args.id : E.newId('rec');
+      return none(T.addCustomRecord(state, str(args.name, 40), typeof args.unit === 'string' ? args.unit : 'reps', id));
+    }
+    case 'logGym':
+      return none(T.logGym(state, str(args.id, 60), { weight: Number(args.weight), reps: Number(args.reps), sets: Number(args.sets) }, today(state)));
+    case 'removeGymEntry':
+      return none(T.removeGymEntry(state, str(args.id, 60), Number(args.index)));
+    case 'addGymExercise': {
+      const id = E.validId(args.id, 'gym') ? args.id : E.newId('gym');
+      return none(T.addGymExercise(state, str(args.name, 40), typeof args.group === 'string' ? args.group : 'Other', id));
     }
     case 'toggleExcluded':
       return none(E.toggleExcluded(state, str(args.id, 60)));

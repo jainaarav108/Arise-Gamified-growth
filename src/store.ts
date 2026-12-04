@@ -8,6 +8,7 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import * as E from './game/engine';
+import * as T from './game/track';
 import type { GameState, GuildQuest, ItemId, QuestTemplate, Stat, SystemEvent } from './game/types';
 import { feedback } from './fx';
 import { callGame, ONLINE } from './lib/supabase';
@@ -33,6 +34,12 @@ interface Store extends GameState {
   setPlan: (slots: Partial<Record<Stat, number>>, when: 'now' | 'next') => void;
   setFocus: (focus: Stat[], when: 'now' | 'next') => void;
   toggleExcluded: (id: string) => void;
+  logRecord: (id: string, value: number) => void;
+  removeRecordEntry: (id: string, index: number) => void;
+  addCustomRecord: (name: string, unit: string) => void;
+  logGym: (id: string, entry: { weight: number; reps: number; sets: number }) => void;
+  removeGymEntry: (id: string, index: number) => void;
+  addGymExercise: (name: string, group: string) => string;
   claimGate: (gate: E.GateReward) => void;
   addCustomQuest: (q: Omit<QuestTemplate, 'id' | 'custom' | 'focus'>) => void;
   removeCustomQuest: (id: string) => void;
@@ -59,11 +66,17 @@ const pick = (s: GameState): GameState => ({
   plan: s.plan,
   nextPlan: s.nextPlan,
   excludedQuestIds: s.excludedQuestIds ?? [],
+  records: s.records ?? {},
+  customRecords: s.customRecords ?? [],
+  gym: s.gym ?? { custom: [], logs: {} },
 });
 
 /** Events that get a full-screen System window. Others are shown inline. */
 const POPUPS = new Set<SystemEvent['kind']>(['levelUp', 'rankUp', 'dailyClear', 'penalty', 'penaltyCleared', 'shieldUsed', 'itemUsed', 'gateCleared']);
 const showable = (e: SystemEvent) => POPUPS.has(e.kind) && !(e.kind === 'itemUsed' && e.item === 'pass');
+
+/** The player's current game day. */
+const day = (g: GameState) => g.today?.date ?? E.dateKey(new Date(), g.player?.timezone);
 
 // server calls run one at a time, in order
 let queue: Promise<unknown> = Promise.resolve();
@@ -162,6 +175,19 @@ export const useGame = create<Store>()(
         setActiveQuests: (ids) => act(plain((g) => E.setActiveQuests(g, ids)), 'setActiveQuests', { ids }),
         setPlan: (slots, when) => act(plain((g) => E.setPlan(g, slots, when)), 'setPlan', { slots, when }),
         setFocus: (focus, when) => act(plain((g) => E.setFocus(g, focus, when)), 'setFocus', { focus, when }),
+        logRecord: (id, value) => act(plain((g) => T.logRecord(g, id, value, day(g))), 'logRecord', { id, value }),
+        removeRecordEntry: (id, index) => act(plain((g) => T.removeRecordEntry(g, id, index)), 'removeRecordEntry', { id, index }),
+        addCustomRecord: (name, unit) => {
+          const id = E.newId('rec');
+          act(plain((g) => T.addCustomRecord(g, name, unit, id)), 'addCustomRecord', { name, unit, id });
+        },
+        logGym: (id, entry) => act(plain((g) => T.logGym(g, id, entry, day(g))), 'logGym', { id, ...entry }),
+        removeGymEntry: (id, index) => act(plain((g) => T.removeGymEntry(g, id, index)), 'removeGymEntry', { id, index }),
+        addGymExercise: (name, group) => {
+          const id = E.newId('gym');
+          act(plain((g) => T.addGymExercise(g, name, group, id)), 'addGymExercise', { name, group, id });
+          return id;
+        },
         toggleExcluded: (id) => act(plain((g) => E.toggleExcluded(g, id)), 'toggleExcluded', { id }),
         // the server looks the Gate up itself; the local copy is just for an instant result
         claimGate: (gate) => act((g) => E.claimGateReward(g, gate), 'claimGate', { id: gate.id }),
