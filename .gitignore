@@ -8,3 +8,4 @@ dev-dist
 supabase/.temp
 video/out
 *.mp4
+*.local.sql

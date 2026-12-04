@@ -1,3 +1,4 @@
+import { RemindersCard } from '../components/Reminders';
 import { WeeklyPlanCard } from '../components/WeeklyPlan';
 import { endDemo, useGuest } from '../lib/demo';
 import { Icon } from '../components/icons';
@@ -219,6 +220,7 @@ export default function Settings() {
           </button>
         </SystemWindow>
       )}
+      <RemindersCard />
       <WeeklyPlanCard />
       <QuestManager />
 

@@ -5,3 +5,5 @@ dev-dist
 .env.local
 video
 *.mp4
+ideation*
+*.local.sql

@@ -16,7 +16,7 @@
 
 ## 2. Hosting
 
-The app is live on Embarko at **https://arise.embarko.app**. Send the project source (without `node_modules`, `dist`, `.git`, `.env*` and `video/out`); Embarko builds it and serves it. `embarko.json` keeps the app id so every deploy updates the same app.
+The app is on Vercel at **https://arise-rust.vercel.app**. Every push to `main` deploys; `vercel deploy --prod` deploys by hand.
 
 ## 3. Then
 

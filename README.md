@@ -2,13 +2,14 @@
 
 Level up in real life. Daily quests, streaks, ranks, penalties, gates and raids. It's an installable web app (PWA), so it runs on iPhone and Android from one codebase.
 
-**Live:** https://arise.embarko.app (try the demo, no account needed)
+**Live:** https://arise-rust.vercel.app (try the demo, no account needed)
 
 ## Deploying
 
-- **App:** hosted on Embarko. Send the project source (without `node_modules`, `dist`, `.git`, `.env*` and videos) and Embarko builds and serves it; `embarko.json` keeps the app id so each deploy updates the same app.
+- **App:** hosted on Vercel. Every push to `main` deploys (or run `vercel deploy --prod`).
+- **Reminders:** web push from the `notify` function, every 15 minutes (`supabase/cron.notify.template.sql`). Keys live in Supabase secrets: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `NOTIFY_SECRET`.
 - **Server functions** (after changing `src/game` or `supabase/functions`):
-  `npm run functions:sync && npx supabase functions deploy game tick-all --remote=pofmyqosrqdpnphbeqju --use-api`
+  `npm run functions:sync && npx supabase functions deploy game tick-all notify --remote=pofmyqosrqdpnphbeqju --use-api`
 - **Database changes:** add a new file in `supabase/migrations/` and run it in the Supabase SQL Editor.
 
 ## Run it

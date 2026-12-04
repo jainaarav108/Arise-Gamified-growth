@@ -1,3 +1,4 @@
+import { RemindersPrompt } from '../components/Reminders';
 import { AnimatePresence, motion, useMotionValue, useTransform, type PanInfo } from 'framer-motion';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Icon } from '../components/icons';
@@ -309,6 +310,7 @@ export default function Quests() {
     <div className="space-y-4">
       <HunterCard ringRef={ringRef} cleared={cleared} />
 
+      <RemindersPrompt />
       <WeekBanner />
       {(ONLINE || guest) && <GateBanner />}
 

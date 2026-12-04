@@ -49,7 +49,10 @@ export default function App() {
   const setUser = useGame((s) => s.setUser);
   const penalty = useGame((s) => !!s.today?.penalty && !s.today.penalty.done);
   const guest = useGuest((s) => s.guest);
-  const [tab, setTab] = useState<Tab>('quests');
+  const [tab, setTab] = useState<Tab>(() => {
+    const t = new URLSearchParams(location.search).get('tab') as Tab | null;
+    return t && ['quests', 'status', 'track', 'guild', 'shop', 'settings'].includes(t) ? t : 'quests';
+  });
   const [auth, setAuth] = useState<'checking' | 'in' | 'out'>(ONLINE ? 'checking' : 'in');
   const [entry, setEntry] = useState<'landing' | 'auth' | 'awaken'>('landing');
 

@@ -7,3 +7,7 @@ verify_jwt = false
 # called by pg_cron with a shared secret instead of a user login
 [functions.tick-all]
 verify_jwt = false
+
+# called by pg_cron (shared secret) and by the app (it checks the login itself)
+[functions.notify]
+verify_jwt = false

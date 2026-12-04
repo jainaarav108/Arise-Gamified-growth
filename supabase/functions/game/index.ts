@@ -7,6 +7,7 @@ import * as G from '../_shared/game/gates.ts';
 import * as T from '../_shared/game/track.ts';
 import { STATS, type Assessment, type GameState, type GuildQuest, type ItemId, type Stat, type SystemEvent, type Tier } from '../_shared/game/types.ts';
 import { Conflict, loadState, saveState } from '../_shared/persist.ts';
+import { pushToPlayers } from '../_shared/push.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -325,6 +326,14 @@ async function currentGate(admin: ReturnType<typeof createClient>, uid: string) 
       await admin.from('gate_quests').insert(plan.quests.map((q) => ({ ...q, gate_id: gate.id })));
       const { data: me } = await admin.from('profiles').select('name').eq('id', uid).maybeSingle();
       await admin.from('activity').insert({ guild_id: guildId, player_id: uid, name: me?.name ?? 'Hunter', kind: 'gateOpened', payload: { title: plan.title, rank: plan.rank } });
+      // tell the whole guild (devices that want Gate alerts)
+      const members = (roster ?? []).map((r) => r.player_id as string);
+      await pushToPlayers(admin, members, 'gate', {
+        title: `A Gate opened: ${plan.title}`,
+        body: `3 quests, ${G.GATE_HOURS} hours. Clear it with your guild for +${plan.reward_xp} XP.`,
+        url: '/?tab=guild',
+        tag: 'gate',
+      }).catch((e) => console.error('gate push', e));
     }
   }
 
