@@ -101,24 +101,7 @@
     <div class="gap22"></div>
     <div class="in lead" style="transition-delay:.45s">Hi, I'm <span id="maker">Aarav</span>. I built Arise: an app that turns your real life into an RPG.</div>
     <div class="gap22"></div>
-    <div class="in chips" style="transition-delay:.8s"><span class="chip">Free <b>demo</b></span><span class="chip">Live on <b>Embarko</b></span></div>
-  </section>
-
-  <!-- embarko -->
-  <section class="card" id="embarko" style="justify-content:flex-start;padding-top:214px">
-    <img class="in shot" id="shot" alt="Embarko challenge page, Deploy it step" style="transition-delay:.15s" />
-    <div class="gap22"></div>
-    <div class="in term" id="term" style="transition-delay:.2s">
-      <div class="bar"><i></i><i></i><i></i></div>
-      <div class="ln"><span class="p">›</span> Put this online with Embarko and give me the link to share.</div>
-      <div class="ln">&nbsp;&nbsp;read embarko.ai/docs/quickstart <span class="ok">ok</span></div>
-      <div class="ln">&nbsp;&nbsp;pack source · <span class="y">no Dockerfile</span></div>
-      <div class="ln">&nbsp;&nbsp;POST ship.embarko.ai/apps</div>
-      <div class="ln">&nbsp;&nbsp;status <span class="y">building…</span></div>
-      <div class="ln">&nbsp;&nbsp;status <span class="ok">live ✓</span></div>
-    </div>
-    <div class="gap22"></div>
-    <div class="url" id="url1" style="opacity:0;transform:translateY(16px) scale(.96);transition:opacity .5s, transform .7s cubic-bezier(.22,1,.36,1)">arise.embarko.app</div>
+    <div class="in chips" style="transition-delay:.8s"><span class="chip">Daily <b>quests</b></span><span class="chip">Gym <b>tracker</b></span><span class="chip"><b>Guilds</b></span></div>
   </section>
 
   <!-- outro -->
@@ -128,13 +111,9 @@
     <div class="gap14"></div>
     <div class="in lead" style="transition-delay:.35s">Level up your real life.</div>
     <div class="gap34"></div>
-    <div class="in sub" style="transition-delay:.6s">Try the demo, no account needed</div>
-    <div class="gap8"></div>
-    <div class="in url" style="transition-delay:.75s">arise.embarko.app</div>
+    <div class="in sub" style="transition-delay:.6s">Daily quests that train five stats, a gym tracker for every lift, and a guild to keep you honest.</div>
     <div class="gap34"></div>
-    <div class="in tag" style="transition-delay:1.05s">#DeployWithEmbarko</div>
-    <div class="gap14"></div>
-    <div class="in chips" style="transition-delay:1.25s"><span class="chip">Hosted on <b>Embarko</b></span></div>
+    <div class="in chips" style="transition-delay:.95s"><span class="chip">Free <b>demo</b></span><span class="chip">No account <b>needed</b></span></div>
   </section>
 
   <div id="flash"></div>
@@ -242,6 +221,27 @@ async function dismiss() {
   await waitFor(() => !dialog() || dialog() !== d, 3000).catch(() => {});
 }
 
+async function typeInto(el, text) {
+  const p = pt(el, 0.5, 0.5);
+  ripple(p.x, p.y);
+  const set = Object.getOwnPropertyDescriptor(W().HTMLInputElement.prototype, 'value').set;
+  el.focus();
+  set.call(el, '');
+  el.dispatchEvent(new (W().Event)('input', { bubbles: true }));
+  await sleep(250);
+  for (const ch of text) {
+    set.call(el, el.value + ch);
+    el.dispatchEvent(new (W().Event)('input', { bubbles: true }));
+    cue('tick');
+    await sleep(150);
+  }
+  el.blur();
+}
+const smoothTo = (el, offset = 150) => {
+  const main = D().querySelector('main');
+  main.scrollTo({ top: el.getBoundingClientRect().top + main.scrollTop - offset, behavior: 'smooth' });
+};
+
 // ---------- pre-roll (not recorded) ----------
 window.prepare = async () => {
   await document.fonts.ready;
@@ -255,9 +255,6 @@ window.prepare = async () => {
   await waitFor(() => W().__arise && byText('button', 'Try the demo'));
   A().startDemo();
   await waitFor(() => D().querySelectorAll('button[aria-label^="Complete "]')[0]);
-  const shot = $('#shot');
-  shot.src = '/video/out/embarko-step2.png?' + Date.now();
-  await new Promise((r) => { shot.onload = r; shot.onerror = () => { shot.remove(); r(); }; });
   await sleep(1500);
   mood('crimson');
   $('#phone').style.transition = 'none';
@@ -317,7 +314,7 @@ window.run = async () => {
   cue('levelUp');
   mood('ember');
   flash('ember', 0.3);
-  caption('Level up', 'Level 9 → *10.* Three new stat points.');
+  caption('Level up', 'Level 9 → *10.* Your training raised your stats.');
   await sleep(2700);
   await dismiss();
   await waitFor(dialog, 3000);
@@ -341,14 +338,8 @@ window.run = async () => {
   const radar = D().querySelector('svg[role=img]');
   main.scrollTo({ top: radar.getBoundingClientRect().top + main.scrollTop - 150, behavior: 'smooth' });
   await sleep(800);
-  caption('Stats', 'Spend points. Watch your stats *grow.*');
-  await sleep(700);
-  for (const s of ['STR', 'STR', 'INT', 'VIT']) {
-    cue('allocate');
-    await tap(D().querySelector(`[aria-label="Add point to ${s}"]`));
-    await sleep(380);
-  }
-  await sleep(1300);
+  caption('Stats', 'No menus. Your stats grow from what you *train.*');
+  await sleep(2600);
 
   // 6. THE THREAT
   cue('tab');
@@ -377,36 +368,76 @@ window.run = async () => {
   await dismiss();
   await sleep(300);
 
-  // 7. GUILD
+  // 7. TRACK: the gym tracker
   mood('ember');
   cue('tab');
-  await tap(tabBtn('Guild'));
-  caption('Guilds', 'Race your friends up the *leaderboard.*');
-  await sleep(3400);
-
-  // 8. EMBARKO
-  cue('system');
-  phone('scale(.7) translateY(140px)', 0);
-  mood('ice');
-  caption('How it went live', 'One prompt. Live on *Embarko.*');
-  show('#embarko');
-  await sleep(1500);
-  const lines = [...document.querySelectorAll('#term .ln')];
-  for (let i = 0; i < lines.length; i++) {
-    lines[i].classList.add('on');
-    cue(i === lines.length - 1 ? 'complete' : 'tick');
-    await sleep(i === 4 ? 900 : 480);
-  }
-  await sleep(300);
-  $('#url1').style.opacity = '1';
-  $('#url1').style.transform = 'none';
-  cue('shimmer');
-  flash('ice', 0.25);
+  await tap(tabBtn('Track'));
+  caption('New: Track', 'A personal *gym tracker*, built in.');
+  await sleep(2200);
+  cue('tap');
+  await tap(await waitFor(() => byText('main button', 'Personal tracker')));
+  await sleep(900);
+  caption('Gym', 'Every lift. Weight, reps and *sets.*');
+  await sleep(2400);
+  cue('tap');
+  await tap(await waitFor(() => byText('main button', 'Bench Press')));
+  await sleep(1000);
+  caption('Progress', 'Every session on one *graph.*');
+  const chart = await waitFor(() => D().querySelectorAll('main svg[role=img]')[0]);
+  smoothTo(chart, 260);
   await sleep(2600);
+  D().querySelector('main').scrollTo({ top: 0, behavior: 'smooth' });
+  await sleep(700);
+  caption('Progress', 'Lift heavier. Log it. Beat your *best.*');
+  const weight = D().querySelectorAll('main input')[0];
+  await typeInto(weight, '62.5');
+  await sleep(500);
+  cue('levelUp');
+  flash('ember', 0.25);
+  await tap(await waitFor(() => byText('main button', 'Log today')));
+  await sleep(900);
+  smoothTo(D().querySelectorAll('main svg[role=img]')[0], 260);
+  await sleep(2600);
+
+  // 8. TRACK: personal records
+  D().querySelector('main').scrollTo({ top: 0 });
+  cue('tab');
+  await tap(D().querySelector('main button[aria-label=Back]'));
+  await sleep(700);
+  await tap(D().querySelector('main button[aria-label=Back]'));
+  await sleep(900);
+  mood('jade');
+  caption('Records', 'Your max push-ups, pull-ups, plank, *tracked.*');
+  cue('tap');
+  await tap(await waitFor(() => byText('main button', 'Push-ups')));
+  await sleep(900);
+  const max = await waitFor(() => D().querySelectorAll('main input')[0]);
+  smoothTo(max, 220);
+  await sleep(700);
+  await typeInto(max, '35');
+  await sleep(400);
+  cue('levelUp');
+  flash('jade', 0.25);
+  await tap(await waitFor(() => byText('main button', 'Save')));
+  await sleep(2600);
+
+  // 9. GUILD GATE
+  mood('ice');
+  cue('tab');
+  await tap(tabBtn('Guild'));
+  caption('Guilds', 'Clear *Gates* with your friends.');
+  await sleep(1400);
+  const plus = await waitFor(() => D().querySelector('main button[aria-label^="Add "]'));
+  cue('complete');
+  await tap(plus);
+  await sleep(500);
+  cue('complete');
+  await tap(plus);
+  await sleep(1800);
 
   // 9. OUTRO
   await clearCaption();
-  hide('#embarko');
+  phone('scale(.7) translateY(140px)', 0);
   await sleep(300);
   cue('rankUp');
   show('#outro');

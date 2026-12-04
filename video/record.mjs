@@ -54,30 +54,6 @@ try {
   let frames, result;
   if (ENCODE_ONLY) ({ frames, result } = JSON.parse(readFileSync(CAPTURE, 'utf8')));
   else {
-  // ---- 0. a real screenshot of Embarko's "Deploy it" step for the hosting scene
-  if (!existsSync(join(OUT, 'embarko-step2.png')) || process.argv.includes('--fresh-shot')) {
-    log('capturing the Embarko step');
-    const pg = await browser.newPage();
-    await pg.goto('https://embarko.ai/challenge');
-    await new Promise((r) => setTimeout(r, 2500));
-    const rect = await pg.evaluate(`(async () => {
-      const b = [...document.querySelectorAll('button')].find((x) => /copy embarko prompt/i.test(x.textContent));
-      if (!b) return null;
-      let el = b;
-      for (let i = 0; i < 8 && el.parentElement; i++) { el = el.parentElement; const r = el.getBoundingClientRect(); if (r.height > 260 && r.width > 300) break; }
-      el.scrollIntoView({ block: 'center' });
-      await new Promise((r) => setTimeout(r, 600));
-      const r = el.getBoundingClientRect();
-      return { x: r.left + scrollX, y: r.top + scrollY, width: r.width, height: r.height };
-    })()`);
-    if (rect) {
-      const { data } = await pg.send('Page.captureScreenshot', { format: 'png', clip: { ...rect, scale: 1 }, captureBeyondViewport: true });
-      writeFileSync(join(OUT, 'embarko-step2.png'), Buffer.from(data, 'base64'));
-      log('saved embarko-step2.png', Math.round(rect.width), 'x', Math.round(rect.height));
-    } else log('could not find the Embarko step; the scene runs without it');
-    await browser.send('Target.closeTarget', { targetId: pg.targetId });
-  }
-
   // ---- 1. play the storyboard and capture frames
   const stage = await browser.newPage();
   await stage.send('Runtime.addBinding', { name: '__cdp' });

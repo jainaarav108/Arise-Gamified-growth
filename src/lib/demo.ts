@@ -80,6 +80,23 @@ export function buildDemoState(now = new Date()): GameState {
       { ts: ts - 86_400_000 - 9_000_000, xp: 39, gold: 20, reason: 'Read 20 Pages' },
       { ts: ts - 86_400_000 - 12_000_000, xp: 39, gold: 20, reason: '50 Push-ups' },
     ],
+    // eight weeks of training history for the Track tab
+    records: {
+      pushups: [22, 24, 25, 27, 28, 30, 31, 33].map((value, i) => ({ value, date: E.addDays(today, -56 + i * 7) })),
+      pullups: [3, 4, 4, 5, 6, 7].map((value, i) => ({ value, date: E.addDays(today, -50 + i * 9) })),
+      plank: [60, 75, 90, 95, 120].map((value, i) => ({ value, date: E.addDays(today, -49 + i * 11) })),
+      run: [2, 3, 3.5, 5].map((value, i) => ({ value, date: E.addDays(today, -45 + i * 13) })),
+    },
+    gym: {
+      custom: [],
+      logs: {
+        bench: [45, 47.5, 50, 50, 52.5, 55, 55, 57.5, 60].map((weight, i) => ({ weight, reps: i % 3 === 2 ? 5 : 8, sets: 3, date: E.addDays(today, -57 + i * 7) })),
+        squat: [60, 65, 70, 70, 75, 80, 85].map((weight, i) => ({ weight, reps: 6, sets: 4, date: E.addDays(today, -54 + i * 8) })),
+        deadlift: [80, 90, 95, 100, 110].map((weight, i) => ({ weight, reps: 5, sets: 3, date: E.addDays(today, -52 + i * 12) })),
+        latpull: [40, 42.5, 45, 47.5, 50].map((weight, i) => ({ weight, reps: 10, sets: 3, date: E.addDays(today, -40 + i * 9) })),
+        curl: [10, 12, 12, 14].map((weight, i) => ({ weight, reps: 10, sets: 3, date: E.addDays(today, -30 + i * 9) })),
+      },
+    },
     rewards: [
       { id: 'reward-demo1', title: '1 hour of gaming', cost: 150, bought: 4 },
       { id: 'reward-demo2', title: 'Order dessert', cost: 300, bought: 1 },

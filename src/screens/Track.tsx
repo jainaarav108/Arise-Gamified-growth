@@ -398,8 +398,7 @@ export default function Track() {
   const top = () => document.querySelector('main')?.scrollTo({ top: 0 });
   const go = (v: View) => (setView(v), top());
   return (
-    <AnimatePresence mode="wait">
-      <motion.div key={view.page + ('id' in view ? view.id : '')} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={{ duration: 0.18 }}>
+    <motion.div key={view.page + ('id' in view ? view.id : '')} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.18 }}>
         {view.page === 'home' && (
           <div className="space-y-4">
             <GymCard onOpen={() => go({ page: 'gym' })} />
@@ -408,7 +407,6 @@ export default function Track() {
         )}
         {view.page === 'gym' && <GymList onOpen={(id) => go({ page: 'exercise', id })} onBack={() => go({ page: 'home' })} />}
         {view.page === 'exercise' && <Exercise id={view.id} onBack={() => go({ page: 'gym' })} />}
-      </motion.div>
-    </AnimatePresence>
+    </motion.div>
   );
 }
