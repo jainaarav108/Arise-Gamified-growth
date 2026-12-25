@@ -172,10 +172,10 @@ export default function App() {
         </button>
       </header>
 
-      <main className="flex-1 overflow-y-auto px-4 pt-1" style={{ paddingBottom: `calc(var(--dock-h) + env(safe-area-inset-bottom) + ${20 + BADGE}px)` }}>
+      {/* keyed by tab: each tab gets a fresh scroll area, so it always opens at the top */}
+      <main key={tab} className="flex-1 overflow-y-auto px-4 pt-1" style={{ paddingBottom: `calc(var(--dock-h) + env(safe-area-inset-bottom) + ${20 + BADGE}px)` }}>
         {/* the new tab fades in; the old one is removed at once (no exit wait, which could stall) */}
           <motion.div
-            key={tab}
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}

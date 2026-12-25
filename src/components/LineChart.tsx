@@ -94,7 +94,7 @@ export function LineChart({ points, unit, color = '#5ce1ff', label }: { points: 
       </svg>
       {h && (
         <div
-          className="pointer-events-none absolute top-0 rounded-[6px] bg-raised px-2.5 py-1.5 text-xs shadow-lg ring-1 ring-white/10"
+          className="pointer-events-none absolute top-0 w-max whitespace-nowrap rounded-[6px] bg-raised px-2.5 py-1.5 text-xs shadow-lg ring-1 ring-white/10"
           style={{ left: `${(h.cx / W) * 100}%`, transform: `translateX(${h.cx > W * 0.6 ? '-105%' : '5%'})` }}
         >
           <div className="text-dim">{fmtDate(h.date)}</div>
